@@ -6,10 +6,11 @@
     "node": ">=22.23.4"
   },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "client": "bun run --bun astro dev",
+    "build:client": "bun run --bun astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "lint": "eslint \"src/**/*.{js,ts,tsx,astro}\""
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
