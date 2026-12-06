@@ -4,7 +4,7 @@ import app from "./index";
 
 describe("links authentication", () => {
   it("rejects unauthenticated requests on every links endpoint", async () => {
-    for (const [path, method] of [["/api/links", "GET"], ["/api/links", "POST"], ["/api/links/1", "DELETE"]]) {
+    for (const [path, method] of [["/api/links", "GET"], ["/api/links/export", "GET"], ["/api/links", "POST"], ["/api/links/1", "DELETE"]]) {
       const response = await app.request(path, { method }, {});
       expect(response.status).toBe(401);
     }

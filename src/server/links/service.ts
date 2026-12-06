@@ -111,6 +111,11 @@ export function createLinksService(
   fetchPage: (url: string, init?: RequestInit) => Promise<Response> = fetch,
 ) {
   return {
+    async exportBookmarks() {
+      return getDb(database).select({ url: links.url, title: links.title, createdAt: links.createdAt })
+        .from(links).where(eq(links.userId, userId))
+        .orderBy(desc(links.createdAt), desc(links.id)).limit(10001);
+    },
     async save(url: string) {
       const requestedUrl = parsePublicUrl(url);
       const { response, finalUrl } = await fetchPublicPage(requestedUrl, fetchPage);

@@ -3,6 +3,8 @@ import LinkShelf from "./LinkShelf";
 import Welcome from "./Welcome";
 import { createPortal } from "react-dom";
 import { useEffect } from "react";
+import { Download } from "lucide-react";
+import ExportData from "./ExportData";
 
 const publishableKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
 
@@ -12,7 +14,7 @@ const AuthenticatedShelf = () => {
 };
 
 const AuthContent = () => {
-  const { isLoaded } = useAuth();
+  const { isLoaded, getToken } = useAuth();
   useEffect(() => {
     if (isLoaded) document.getElementById("user-menu-placeholder")?.remove();
   }, [isLoaded]);
@@ -23,7 +25,7 @@ const AuthContent = () => {
     </div>
   );
   return <>
-    {document.getElementById("user-menu") && createPortal(<Show when="signed-in"><UserButton /></Show>, document.getElementById("user-menu")!)}
+    {document.getElementById("user-menu") && createPortal(<Show when="signed-in"><UserButton><UserButton.UserProfilePage label="Export data" url="export-data" labelIcon={<Download size={18} />}><ExportData getToken={getToken} /></UserButton.UserProfilePage></UserButton></Show>, document.getElementById("user-menu")!)}
     <Show when="signed-in"><AuthenticatedShelf /></Show>
     <Show when="signed-out"><Welcome /></Show>
   </>;

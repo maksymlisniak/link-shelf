@@ -30,6 +30,7 @@ bun run --bun astro dev stop
 | --- | --- | --- |
 | `GET` | `/api/health` | Worker health check |
 | `GET` | `/api/links?page=1&limit=20` | List links; maximum limit is 100 |
+| `GET` | `/api/links/export` | Download up to 10,000 saved links as bookmarks HTML |
 | `POST` | `/api/links` | Save a link; JSON body: `{"url":"https://example.com"}` |
 | `DELETE` | `/api/links/:id` | Delete a link |
 

@@ -3,6 +3,7 @@ import type { AppEnv } from "../middlewares/auth";
 import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
 import { InvalidPublicUrlError } from "./public-url";
+import { renderBookmarks } from "./bookmarks";
 
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -46,6 +47,14 @@ const createLink = z.object({
 
 export function createLinksRoutes(fetchPage?: FetchPage) {
   const routes = new Hono<AppEnv>();
+
+  routes.get("/export", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const links = await createLinksService(c.env.DB, c.get("userId"), fetchPage).exportBookmarks();
+    if (links.length > 10000) return c.json({ error: "Export supports up to 10,000 links." }, 413);
+    c.header("Content-Disposition", 'attachment; filename="link-shelf-bookmarks.html"');
+    return c.body(renderBookmarks(links), 200, { "Content-Type": "text/html; charset=UTF-8", "X-Content-Type-Options": "nosniff" });
+  });
 
   routes.get("/", async (c) => {
     const result = pagination.safeParse(c.req.query());

@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { useTestDatabase } from "../../../test/database";
 import { createLinksRoutes } from "./routes";
 import type { AppEnv } from "../middlewares/auth";
+import { getDb } from "../db/db";
+import { links } from "../db/schema";
 
 const testDb = useTestDatabase();
 const fetchPage = async () => new Response('<title>Example</title><meta name="description" content="A link">', {
@@ -18,6 +20,28 @@ const addLink = (url: string) => request("/api/links", {
 });
 
 describe("links endpoints", () => {
+  it("exports every user's bookmarks safely and without caching", async () => {
+    const empty = await request("/api/links/export");
+    expect(await empty.text()).toContain("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
+    const records = [
+      ...Array.from({ length: 101 }, (_, i) => ({ userId: "user_test", url: `https://example.com/${i}`, host: "example.com", title: `Link ${i}` })),
+      { userId: "user_test", url: 'https://example.com/?q=1&x="value"', host: "example.com", title: '<script>alert("x")</script>' },
+      { userId: "another_user", url: "https://private.example.com/", host: "private.example.com", title: "Other user" },
+    ];
+    for (let i = 0; i < records.length; i += 10) await getDb(testDb.database).insert(links).values(records.slice(i, i + 10));
+    const response = await request("/api/links/export");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-disposition")).toContain("attachment;");
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    expect((html.match(/<DT><A /g) ?? []).length).toBe(102);
+    expect(html).toContain("Link 100");
+    expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+    expect(html).toContain("?q=1&amp;x=&quot;value&quot;");
+    expect(html).not.toContain("private.example.com");
+    expect(html).not.toContain("<script>");
+  });
   it("logs a safe reason for a failed page fetch", async () => {
     const log = spyOn(console, "warn").mockImplementation(() => {});
     try {
