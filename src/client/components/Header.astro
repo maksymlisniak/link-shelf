@@ -1,0 +1,25 @@
+---
+import logo from "../assets/logo.webp";
+import ThemeSelector from "./ThemeSelector";
+---
+<header class="flex min-h-20 items-center justify-between gap-4 px-5 py-4">
+  <a href="/" id="home-link" class="flex min-w-0 shrink items-center gap-2 font-bold text-lg tracking-tight sm:gap-3 sm:text-xl" aria-label="Link Shelf home">
+    <span class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#4637d4]"><img src={logo.src} width="40" height="40" alt="" class="h-full w-full scale-110" /></span>
+    <span class="truncate whitespace-nowrap">Link Shelf</span>
+  </a>
+  <div class="flex shrink-0 items-center gap-2 sm:gap-3">
+    <ThemeSelector client:load />
+    <div class="relative flex h-10 w-10 items-center justify-center">
+      <div id="user-menu-placeholder" class="skeleton absolute h-8 w-8 rounded-full" aria-hidden="true"></div>
+      <div id="user-menu" class="relative flex items-center justify-center leading-none"></div>
+    </div>
+  </div>
+</header>
+<script>
+  document.getElementById("home-link")?.addEventListener("click", (event) => {
+    if (window.location.pathname === "/" && !window.location.search && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+      event.preventDefault();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  });
+</script>

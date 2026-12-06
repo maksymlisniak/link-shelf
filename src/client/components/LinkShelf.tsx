@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import EmptyShelf from "./EmptyShelf";
 import Hero from "./Hero";
 import LinkCarousel, { type LinkCard } from "./LinkCarousel";
 
@@ -81,9 +82,11 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
     } finally { setBusy(false); }
   };
 
+  const openAddDialog = () => { setFormError(""); addDialog.current?.showModal(); urlInput.current?.focus(); };
+
   return (
     <>
-      <Hero onAdd={() => { setFormError(""); addDialog.current?.showModal(); urlInput.current?.focus(); }} />
+      <Hero onAdd={openAddDialog} />
       <section className="min-h-72 p-5" aria-label="Saved links">
         {loading ? (
           <div role="status" aria-label="Loading links" className="flex w-full gap-4 overflow-hidden p-1">
@@ -102,7 +105,9 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
           </div>
         ) : listError ? (
           <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
-        ) : items.length === 0 ? <p>No links saved yet.</p> : (
+        ) : items.length === 0 ? (
+          <EmptyShelf />
+        ) : (
           <LinkCarousel items={items} onDelete={(item) => { setSelected(item); setFormError(""); deleteDialog.current?.showModal(); }} />
         )}
         {!loading && !listError && (page > 1 || hasMore) && (

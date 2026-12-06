@@ -1,5 +1,8 @@
-import { ClerkProvider, Show, SignInButton, UserButton, useAuth } from "@clerk/react";
+import { ClerkProvider, Show, UserButton, useAuth } from "@clerk/react";
 import LinkShelf from "./LinkShelf";
+import Welcome from "./Welcome";
+import { createPortal } from "react-dom";
+import { useEffect } from "react";
 
 const publishableKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
 
@@ -10,20 +13,19 @@ const AuthenticatedShelf = () => {
 
 const AuthContent = () => {
   const { isLoaded } = useAuth();
+  useEffect(() => {
+    if (isLoaded) document.getElementById("user-menu-placeholder")?.remove();
+  }, [isLoaded]);
   if (!isLoaded) return (
     <div role="status" aria-label="Loading Link Shelf">
-      <div className="min-h-20 p-4 flex justify-end"><div className="skeleton h-10 w-20" /></div>
-      <div className="hero min-h-[50vh] bg-base-200"><div className="flex w-full max-w-md flex-col items-center gap-6 p-8"><div className="skeleton h-12 w-4/5" /><div className="skeleton h-5 w-full" /><div className="skeleton h-12 w-40" /></div></div>
+      <div className="hero min-h-[50vh] bg-base-200"><div className="hero-content py-16 text-center"><div className="max-w-md"><h1 className="text-5xl font-bold">Your links, all in one place</h1><p className="py-6">Save interesting links to your shelf and find them again whenever you need them.</p><div className="skeleton mx-auto h-12 w-40" /></div></div></div>
       <div className="flex gap-4 overflow-hidden p-5">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-64 w-80 shrink-0" />)}</div>
     </div>
   );
   return <>
-    <header className="flex min-h-20 items-center justify-end p-4">
-      <Show when="signed-out"><SignInButton mode="modal"><button type="button" className="btn btn-outline">Sign in</button></SignInButton></Show>
-      <Show when="signed-in"><UserButton /></Show>
-    </header>
+    {document.getElementById("user-menu") && createPortal(<Show when="signed-in"><UserButton /></Show>, document.getElementById("user-menu")!)}
     <Show when="signed-in"><AuthenticatedShelf /></Show>
-    <Show when="signed-out"><p className="p-5">Sign in to view your links.</p></Show>
+    <Show when="signed-out"><Welcome /></Show>
   </>;
 };
 
@@ -33,7 +35,7 @@ const App = () => {
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey}>
+    <ClerkProvider publishableKey={publishableKey} appearance={{ variables: { colorBackground: "var(--color-base-100)", colorForeground: "var(--color-base-content)", colorPrimary: "var(--color-primary)", colorDanger: "var(--color-error)" } }}>
       <AuthContent />
     </ClerkProvider>
   );

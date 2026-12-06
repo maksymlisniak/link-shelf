@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Share2 } from "lucide-react";
+import { Link, Share2, Trash2 } from "lucide-react";
 
 type LinkItemProps = {
   title: string;
@@ -54,8 +54,8 @@ const LinkItem = ({
         {description && <p>{description}</p>}
         {shareMessage && <p role="status" className="text-sm">{shareMessage}</p>}
         <div className="card-actions justify-end mt-4">
-          <button type="button" className="btn btn-sm btn-outline" onClick={share} aria-label={`Share ${title}`}><Share2 size={16} aria-hidden="true" />Share</button>
-          <button type="button" className="btn btn-sm btn-outline btn-error" onClick={onDelete} aria-label={`Delete ${title}`}>Delete</button>
+          <button type="button" className="btn btn-sm btn-square btn-outline" onClick={share} aria-label={`Share ${title}`} title="Share"><Share2 size={16} aria-hidden="true" /></button>
+          <button type="button" className="btn btn-sm btn-square btn-outline btn-error" onClick={onDelete} aria-label={`Delete ${title}`} title="Delete"><Trash2 size={16} aria-hidden="true" /></button>
         </div>
       </div>
     </article>

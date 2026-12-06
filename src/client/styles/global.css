@@ -1,4 +1,24 @@
 @import "tailwindcss";
 @plugin "daisyui" {
-  themes: bumblebee --default;
+  themes: bumblebee --default, dark --prefersdark;
+}
+
+[data-theme="dark"] {
+  --color-base-100: #202124;
+  --color-base-200: #191a1d;
+  --color-base-300: #303136;
+  --color-base-content: #f1f0eb;
+  --color-primary: #ffc400;
+  --color-primary-content: #3a2b00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --color-base-100: #202124;
+    --color-base-200: #191a1d;
+    --color-base-300: #303136;
+    --color-base-content: #f1f0eb;
+    --color-primary: #ffc400;
+    --color-primary-content: #3a2b00;
+  }
 }
