@@ -90,6 +90,12 @@ bunx tsc --noEmit
 
 Server tests use an isolated temporary Miniflare D1 database, apply the migrations, and dispose of the database after each test. Miniflare needs a local loopback port. Client tests use React Testing Library and Happy DOM.
 
+## Cloudflare Observability
+
+The production Worker configuration enables Workers Logs with 100% request sampling and uploads Worker source maps for readable server stack traces. After deploying, find the logs under **Workers & Pages → link-shelf-production → Observability** in the Cloudflare dashboard. For a live stream, run `bunx wrangler tail --env production`.
+
+These settings monitor the Worker, not JavaScript errors occurring solely in the user's browser. Logged request data may contain sensitive URLs or other details; avoid logging secrets. Cloudflare's ingestion and retention allowances depend on the account plan; see [Observability pricing](https://developers.cloudflare.com/observability/pricing/).
+
 ## Database and deployment commands
 
 | Command | Purpose |
