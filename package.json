@@ -10,22 +10,28 @@
     "build:client": "bun run --bun astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "lint": "eslint \"src/**/*.{js,ts,tsx,astro}\""
+    "lint": "eslint \"src/**/*.{js,ts,tsx,astro}\"",
+    "worker": "wrangler dev",
+    "dev": "concurrently \"bun run client\" \"bun run worker\""
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "astro": "^7.4.14",
+    "hono": "^4.13.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "wrangler": "^4.171.0"
   },
   "devDependencies": {
     "@typescript-eslint/parser": "^8.74.0",
     "concurrently": "^10.1.0",
+    "daisyui": "^5.8.3",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^3.2.3",
     "typescript-eslint": "^8.74.0"

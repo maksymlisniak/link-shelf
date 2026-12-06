@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "link-shelf",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-12-05",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+  },
+  "env": {
+    "staging": {
+      "vars": {
+        "ENVIRONMENT": "staging",
+      },
+    },
+    "production": {
+      "vars": {
+        "ENVIRONMENT": "production",
+      },
+    },
+  },
+}

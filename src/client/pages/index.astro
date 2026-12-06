@@ -1,9 +1,44 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import LinkCarousel, { type LinkCard } from "../components/LinkCarousel";
+import Hero from "../components/Hero";
+import Footer from "../components/Footer";
+
+const items: LinkCard[] = [
+  {
+    title: "Saved link 1",
+    host: "example.com",
+    description: "A short description of this saved link.",
+    image: "https://img.daisyui.com/images/stock/photo-1559703248-dcaaec9fab78.webp",
+  },
+  {
+    title: "Saved link 2",
+    host: "example.com",
+    description: "A short description of this saved link.",
+    image: "https://img.daisyui.com/images/stock/photo-1565098772267-60af42b81ef2.webp",
+  },
+  {
+    title: "Saved link 3",
+    host: "example.com",
+    description: "A short description of this saved link.",
+    image: "https://img.daisyui.com/images/stock/photo-1572635148818-ef6fd45eb394.webp",
+  },
+  {
+    title: "Saved link 4",
+    host: "example.com",
+    description: "A short description of this saved link.",
+    image: "https://img.daisyui.com/images/stock/photo-1494253109108-2e30c049369b.webp",
+  },
+];
 
 // Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
 // Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
 ---
 
 <Layout>
+  <Hero />
+ <div class="p-5">
+  <LinkCarousel items={items} client:load />
+  </div>
+  <Footer client:load />
 </Layout>
