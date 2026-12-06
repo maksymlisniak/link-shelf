@@ -3,7 +3,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const links = sqliteTable("links", {
   id: integer("id").primaryKey(),
-  userId: text("user_id"),
+  userId: text("user_id").notNull(),
   url: text("url").notNull(),
   title: text("title").notNull(),
   host: text("host").notNull(),

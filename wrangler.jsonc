@@ -24,6 +24,7 @@
       "upload_source_maps": true,
       "vars": {
         "ENVIRONMENT": "production",
+        "CLERK_PUBLISHABLE_KEY": "pk_test_c2F2aW5nLXNhd2ZseS01NjExLmNsZXJrLmFjY291bnRzLmRldiQ",
       },
 
       "d1_databases": [

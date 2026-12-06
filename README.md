@@ -33,7 +33,7 @@ bun run --bun astro dev stop
 | `POST` | `/api/links` | Save a link; JSON body: `{"url":"https://example.com"}` |
 | `DELETE` | `/api/links/:id` | Delete a link |
 
-The API does not require authentication. The server fetches submitted URLs to extract metadata.
+Link endpoints require a Clerk session token. Links are private to the authenticated user. The server fetches submitted URLs to extract metadata.
 
 ## Checks and deployment
 
