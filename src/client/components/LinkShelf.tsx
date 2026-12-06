@@ -80,7 +80,7 @@ const LinkShelf = () => {
   return (
     <>
       <Hero onAdd={() => { setFormError(""); addDialog.current?.showModal(); urlInput.current?.focus(); }} />
-      <section className="p-5" aria-label="Saved links">
+      <section className="min-h-72 p-5" aria-label="Saved links">
         {loading ? <p role="status">Loading links…</p> : listError ? (
           <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
         ) : items.length === 0 ? <p>No links saved yet.</p> : (

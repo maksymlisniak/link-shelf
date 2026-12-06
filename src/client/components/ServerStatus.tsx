@@ -12,7 +12,7 @@ const ServerStatus = () => {
       .catch((error) => setStatus(`Error: ${error.message}`));
   }, []);
 
-  return <h1>Server Status: {JSON.stringify(status)}</h1>;
+  return <p>Server Status: {status ?? "Checking…"}</p>;
 };
 
 export default ServerStatus;

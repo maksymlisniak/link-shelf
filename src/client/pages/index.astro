@@ -1,10 +1,15 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import LinkShelf from '../components/LinkShelf';
+import App from '../components/App';
+import AppLoading from '../components/AppLoading.astro';
 import Footer from '../components/Footer';
 ---
 
 <Layout>
-  <LinkShelf client:load />
+  <main class="flex-1">
+    <App client:only="react">
+      <AppLoading slot="fallback" />
+    </App>
+  </main>
   <Footer client:load />
 </Layout>
