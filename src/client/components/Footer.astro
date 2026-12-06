@@ -2,7 +2,9 @@
 import ServerStatus from "./ServerStatus";
 ---
 
-<footer class="footer flex flex-row flex-nowrap items-center justify-between gap-4 bg-neutral p-4 text-neutral-content">
-  <p>Link Shelf © {new Date().getFullYear()}</p>
-  <ServerStatus client:load />
+<footer class="bg-neutral px-5 py-5 text-neutral-content">
+  <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
+    <p><span class="font-semibold">Link Shelf</span> <span class="text-neutral-content/70">© {new Date().getFullYear()} · Built by Maksym Lisniak</span></p>
+    <div class="text-neutral-content/70"><ServerStatus client:load /></div>
+  </div>
 </footer>
