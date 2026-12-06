@@ -1,0 +1,116 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { Parser } from "htmlparser2";
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "../db/db";
+import { links } from "../db/schema";
+
+const MAX_HTML_BYTES = 1024 * 1024;
+
+export class LinkFetchError extends Error {}
+
+function webUrl(value: string, base?: string): URL {
+  const url = new URL(value, base);
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
+    throw new Error("URL must be an HTTP or HTTPS address without credentials");
+  }
+  return url;
+}
+
+async function readHtml(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let html = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_HTML_BYTES) throw new Error("Page exceeds the 1 MB size limit");
+      html += decoder.decode(value, { stream: true });
+    }
+    return html + decoder.decode();
+  } finally {
+    await reader.cancel();
+  }
+}
+
+function metadata(html: string) {
+  const values = new Map<string, string>();
+  let inTitle = false;
+  let title = "";
+  const parser = new Parser({
+    onopentag(name, attributes) {
+      if (name === "title") inTitle = true;
+      if (name === "meta") {
+        const key = (attributes.property || attributes.name || "").toLowerCase();
+        const content = attributes.content?.trim();
+        if (key && content && !values.has(key)) values.set(key, content);
+      }
+    },
+    ontext(text) { if (inTitle) title += text; },
+    onclosetag(name) { if (name === "title") inTitle = false; },
+  });
+  parser.end(html);
+  return {
+    title: values.get("og:title") || values.get("twitter:title") || title.trim(),
+    description: values.get("og:description") || values.get("twitter:description") || values.get("description") || null,
+    image: values.get("og:image") || values.get("twitter:image") || null,
+  };
+}
+
+export function createLinksService(
+  database: D1Database,
+  fetchPage: (url: string, init?: RequestInit) => Promise<Response> = fetch,
+) {
+  return {
+    async save(url: string) {
+      const requestedUrl = webUrl(url);
+      let response: Response;
+      try {
+        response = await fetchPage(requestedUrl.href, {
+        headers: { Accept: "text/html" },
+        signal: AbortSignal.timeout(10000),
+        });
+      } catch {
+        throw new LinkFetchError("Could not fetch page");
+      }
+      if (!response.ok) throw new LinkFetchError(`Could not fetch page: HTTP ${response.status}`);
+      const contentType = response.headers.get("content-type") || "";
+      if (!/^\s*(text\/html|application\/xhtml\+xml)(\s*;|\s*$)/i.test(contentType)) {
+        throw new LinkFetchError("URL does not point to an HTML page");
+      }
+      let finalUrl: URL;
+      let data: ReturnType<typeof metadata>;
+      try {
+        finalUrl = webUrl(response.url || requestedUrl.href);
+        data = metadata(await readHtml(response));
+      } catch {
+        throw new LinkFetchError("Could not read page metadata");
+      }
+      let image: string | null = null;
+      if (data.image) {
+        try { image = webUrl(data.image, finalUrl.href).href; } catch { /* Ignore invalid image URLs. */ }
+      }
+      const [saved] = await getDb(database).insert(links).values({
+        url: finalUrl.href,
+        host: finalUrl.host,
+        title: data.title || finalUrl.host,
+        description: data.description,
+        image,
+      }).returning();
+      return saved;
+    },
+    async list(page: number, limit: number) {
+      const rows = await getDb(database).select().from(links)
+        .orderBy(desc(links.createdAt), desc(links.id))
+        .limit(limit + 1).offset((page - 1) * limit);
+      return { items: rows.slice(0, limit), page, limit, hasMore: rows.length > limit };
+    },
+    async delete(id: number) {
+      const deleted = await getDb(database).delete(links).where(eq(links.id, id)).returning({ id: links.id });
+      return deleted.length > 0;
+    },
+  };
+}

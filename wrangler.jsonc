@@ -7,16 +7,28 @@
     "directory": "./dist",
     "binding": "ASSETS",
   },
-  "env": {
-    "staging": {
-      "vars": {
-        "ENVIRONMENT": "staging",
-      },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "link_shelf_dev",
+      "database_id": "123",
+      "migrations_dir": "./src/server/db/migrations",
     },
+  ],
+  "env": {
     "production": {
       "vars": {
         "ENVIRONMENT": "production",
       },
+
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "link_shelf_production",
+          "database_id": "15ab74e2-4cc0-4db3-981d-e4075de929b9",
+          "migrations_dir": "./src/server/db/migrations",
+        },
+      ],
     },
   },
 }

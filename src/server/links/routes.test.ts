@@ -1,0 +1,56 @@
+import { describe, expect, it } from "bun:test";
+import { Hono } from "hono";
+import { useTestDatabase } from "../../../test/database";
+import { createLinksRoutes } from "./routes";
+
+const testDb = useTestDatabase();
+const fetchPage = async () => new Response('<title>Example</title><meta name="description" content="A link">', {
+  headers: { "content-type": "text/html" },
+});
+const app = new Hono().route("/api/links", createLinksRoutes(fetchPage));
+const request = (path: string, init?: RequestInit) => app.request(path, init, { DB: testDb.database });
+const addLink = (url: string) => request("/api/links", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ url }),
+});
+
+describe("links endpoints", () => {
+  it("creates a link, paginates results, and deletes a link", async () => {
+    const first = await addLink("https://example.com/one");
+    const second = await addLink("https://example.com/two");
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    const firstLink = await first.json() as { id: number; title: string };
+    const secondLink = await second.json() as { id: number };
+    expect(firstLink.title).toBe("Example");
+    const page1 = await (await request("/api/links?page=1&limit=1")).json() as { items: { id: number }[]; hasMore: boolean };
+    const page2 = await (await request("/api/links?page=2&limit=1")).json() as { items: { id: number }[]; hasMore: boolean };
+    expect(page1.items.map((item) => item.id)).toEqual([secondLink.id]);
+    expect(page1.hasMore).toBe(true);
+    expect(page2.items.map((item) => item.id)).toEqual([firstLink.id]);
+    expect(page2.hasMore).toBe(false);
+    expect((await request(`/api/links/${firstLink.id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await request(`/api/links/${firstLink.id}`, { method: "DELETE" })).status).toBe(404);
+    const remaining = await (await request("/api/links")).json() as { items: { id: number }[] };
+    expect(remaining.items.map((item) => item.id)).toEqual([secondLink.id]);
+  });
+
+  it("rejects malformed inputs", async () => {
+    expect((await addLink("ftp://example.com/")).status).toBe(400);
+    expect((await request("/api/links", { method: "POST", body: "{" })).status).toBe(400);
+    expect((await request("/api/links?page=0")).status).toBe(400);
+    expect((await request("/api/links?limit=101")).status).toBe(400);
+    expect((await request("/api/links/nope", { method: "DELETE" })).status).toBe(400);
+  });
+
+  it("reports failed page fetches without saving", async () => {
+    const failureApp = new Hono().route("/api/links", createLinksRoutes(async () => new Response("error", { status: 503 })));
+    const result = await failureApp.request("/api/links", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: "https://example.com" }),
+    }, { DB: testDb.database });
+    expect(result.status).toBe(502);
+    const list = await (await request("/api/links")).json() as { items: unknown[] };
+    expect(list.items).toHaveLength(0);
+  });
+});

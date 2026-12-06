@@ -12,7 +12,13 @@
     "astro": "astro",
     "lint": "eslint \"src/**/*.{js,ts,tsx,astro}\"",
     "worker": "wrangler dev",
-    "dev": "concurrently \"bun run client\" \"bun run worker\""
+    "dev": "concurrently \"bun run client\" \"bun run worker\"",
+    "dryrun:prod": "bun run build:client && wrangler deploy --dry-run --env production",
+    "deploy:prod": "bun run build:client && wrangler deploy --env production",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:dev": "wrangler d1 migrations apply link_shelf_dev --local",
+    "db:migrate:prod": "wrangler d1 migrations apply link_shelf_production --remote --env production",
+    "test": "bun test"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
@@ -22,18 +28,24 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "astro": "^7.4.14",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "htmlparser2": "^12.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.171.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@typescript-eslint/parser": "^8.74.0",
     "concurrently": "^10.1.0",
     "daisyui": "^5.8.3",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-seed": "^0.3.1",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^3.2.3",
+    "miniflare": "5.20261201.0-beta",
     "typescript-eslint": "^8.74.0"
   }
 }
