@@ -10,7 +10,7 @@ const getToken = async () => "test-session-token";
 
 const card = (id: number): LinkCard => ({
   id, url: `https://example.com/${id}`, title: `Link ${id}`,
-  host: "example.com", description: "Description", image: null,
+  host: "example.com", description: "Description", image: null, createdAt: new Date().toISOString(),
 });
 let links: LinkCard[];
 let failList: boolean;
@@ -111,6 +111,7 @@ describe("LinkShelf", () => {
     links = [card(1), { ...card(2), image: "https://example.com/image.png" }];
     const ui = dom.render(<LinkShelf getToken={getToken} />);
     await ui.findByText("Link 2");
+    expect(ui.getAllByText("Today")).toHaveLength(2);
     const figures = ui.container.querySelectorAll("figure");
     const image = figures[1].querySelector("img")!;
     expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");

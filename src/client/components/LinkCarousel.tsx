@@ -9,6 +9,7 @@ export type LinkCard = {
   host: string;
   description: string | null;
   image: string | null;
+  createdAt: string;
 };
 
 type LinkCarouselProps = { items: LinkCard[]; onDelete: (item: LinkCard) => void };

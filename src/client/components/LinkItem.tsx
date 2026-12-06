@@ -7,6 +7,7 @@ type LinkItemProps = {
   host: string;
   description: string | null;
   image: string | null;
+  createdAt: string;
   onDelete: () => void;
   lazy?: boolean;
 };
@@ -17,11 +18,18 @@ const LinkItem = ({
   host,
   description,
   image,
+  createdAt,
   onDelete,
   lazy = false,
 }: LinkItemProps) => {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [shareMessage, setShareMessage] = useState("");
+  const date = new Date(createdAt);
+  const validDate = !Number.isNaN(date.getTime());
+  const now = new Date();
+  const days = validDate ? Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / 86400000) : -1;
+  const formattedDate = validDate ? new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(date) : "";
+  const friendlyDate = days === 0 ? "Today" : days === 1 ? "Yesterday" : days > 1 && days < 7 ? `${days} days ago` : formattedDate;
 
   const share = async () => {
     setShareMessage("");
@@ -54,6 +62,7 @@ const LinkItem = ({
         <p className="text-sm text-base-content/60">{host}</p>
         <h2 className="card-title"><a className="link link-hover" href={url} target="_blank" rel="noopener noreferrer">{title}</a></h2>
         {description && <p>{description}</p>}
+        {validDate && <p className="text-xs text-base-content/60">Saved <time dateTime={date.toISOString()} title={formattedDate}>{friendlyDate}</time></p>}
         {shareMessage && <p role="status" className="text-sm">{shareMessage}</p>}
         <div className="card-actions justify-end mt-4">
           <button type="button" className="btn btn-sm btn-square btn-outline" onClick={share} aria-label={`Share ${title}`} title="Share"><Share2 size={16} aria-hidden="true" /></button>
