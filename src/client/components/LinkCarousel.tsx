@@ -45,12 +45,14 @@ const LinkCarousel = ({ items, onDelete }: LinkCarouselProps) => {
   };
 
   return (
-    <div className="relative w-full">
+    <div className="w-full">
+      {(canGoBack || canGoForward) && <div className="mb-3 flex justify-end gap-2">
+        <button type="button" className="btn btn-circle btn-sm" disabled={!canGoBack} aria-label="Previous links" onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></button>
+        <button type="button" className="btn btn-circle btn-sm" disabled={!canGoForward} aria-label="Next links" onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></button>
+      </div>}
       <div ref={carouselRef} className="carousel carousel-end w-full gap-4 rounded-box p-1">
-        {items.map((item) => <LinkItem key={item.id} {...item} onDelete={() => onDelete(item)} />)}
+        {items.map((item, index) => <LinkItem key={item.id} {...item} lazy={index >= 3} onDelete={() => onDelete(item)} />)}
       </div>
-      {canGoBack && <button type="button" className="btn btn-circle absolute left-3 top-1/2 -translate-y-1/2" aria-label="Previous links" onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></button>}
-      {canGoForward && <button type="button" className="btn btn-circle absolute right-3 top-1/2 -translate-y-1/2" aria-label="Next links" onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></button>}
     </div>
   );
 };

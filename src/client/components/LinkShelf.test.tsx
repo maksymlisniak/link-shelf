@@ -96,8 +96,10 @@ describe("LinkShelf", () => {
   it("shows a placeholder when an image is missing or fails to load", async () => {
     links = [card(1), { ...card(2), image: "https://example.com/image.png" }];
     const ui = dom.render(<LinkShelf getToken={getToken} />);
-    const image = await ui.findByRole("img", { name: "Link 2" });
+    await ui.findByText("Link 2");
     const figures = ui.container.querySelectorAll("figure");
+    const image = figures[1].querySelector("img")!;
+    expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(figures[0].querySelector("svg")).toBeTruthy();
     dom.fireEvent.error(image);
     expect(figures[1].querySelector("img")).toBeNull();

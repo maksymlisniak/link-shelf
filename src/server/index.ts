@@ -5,6 +5,7 @@ import { authenticateWithClerk, checkAuthConfig, requireUser, type AppEnv } from
 const app = new Hono<AppEnv>();
 
 app.get("/api/health", (c) => c.json("Healthy"));
+app.use("/api/links/*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
 app.use("/api/links/*", checkAuthConfig, authenticateWithClerk, requireUser);
 app.route("/api/links", createLinksRoutes());
 

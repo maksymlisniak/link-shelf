@@ -8,6 +8,7 @@ type LinkItemProps = {
   description: string | null;
   image: string | null;
   onDelete: () => void;
+  lazy?: boolean;
 };
 
 const LinkItem = ({
@@ -17,6 +18,7 @@ const LinkItem = ({
   description,
   image,
   onDelete,
+  lazy = false,
 }: LinkItemProps) => {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const [shareMessage, setShareMessage] = useState("");
@@ -43,7 +45,7 @@ const LinkItem = ({
     <article className="card w-80 overflow-hidden bg-base-100 shadow-sm">
       <figure className="h-44 shrink-0 bg-base-200">
         {image && image !== failedImage ? (
-          <img className="h-full w-full object-cover" src={image} alt={title} onError={() => setFailedImage(image)} />
+          <img className="h-full w-full object-cover" src={image} alt="" loading={lazy ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onError={() => setFailedImage(image)} />
         ) : (
           <Link className="h-14 w-14 text-base-content/30" strokeWidth={1.5} aria-hidden="true" />
         )}

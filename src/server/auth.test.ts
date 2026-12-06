@@ -7,6 +7,7 @@ describe("links authentication", () => {
     for (const [path, method] of [["/api/links", "GET"], ["/api/links/export", "GET"], ["/api/links", "POST"], ["/api/links/1", "DELETE"]]) {
       const response = await app.request(path, { method }, {});
       expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
     }
   });
   it("fails closed when Clerk keys are not configured", async () => {

@@ -23,16 +23,18 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
 
   useEffect(() => {
     const controller = new AbortController();
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); setListError("Loading is taking longer than expected. Please try again."); setLoading(false); }, 15000);
     setLoading(true);
     setListError("");
     apiRequest(getToken, `/api/links?page=${page}&limit=20`, { signal: controller.signal })
       .then((response) => response.json() as Promise<LinkPage>)
-      .then((data) => { setItems(data.items); setHasMore(data.hasMore); })
+      .then((data) => { if (!controller.signal.aborted) { setItems(data.items); setHasMore(data.hasMore); } })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Could not load links");
       })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+      .finally(() => { clearTimeout(timeout); if (!controller.signal.aborted && !timedOut) setLoading(false); });
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [page, refresh, getToken]);
 
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
