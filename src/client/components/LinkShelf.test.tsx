@@ -59,6 +59,21 @@ afterEach(() => {
 });
 
 describe("LinkShelf", () => {
+  it("keeps existing cards mounted while search results load", async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const previousFetch = globalThis.fetch;
+    links = [card(1)];
+    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => String(input).includes("q=Link") ? pending : previousFetch(input, init)) as unknown as typeof fetch;
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    const original = await ui.findByRole("link", { name: "Link 1" });
+    await dom.userEvent.setup({ document: dom.document }).type(ui.getByRole("searchbox", { name: "Search saved links" }), "Link");
+    expect(await ui.findByText("Updating links…")).toBeTruthy();
+    expect(ui.getByRole("link", { name: "Link 1" })).toBe(original);
+    finish(Response.json({ items: [card(1)], hasMore: false }));
+    await ui.findByRole("link", { name: "Link 1" });
+    expect(ui.getByRole("link", { name: "Link 1" })).toBe(original);
+  });
   it("searches saved links and shows when no matches are found", async () => {
     links = [card(1), card(2)];
     const ui = dom.render(<LinkShelf getToken={getToken} />);

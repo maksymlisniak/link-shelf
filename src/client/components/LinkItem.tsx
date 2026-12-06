@@ -51,7 +51,7 @@ const LinkItem = ({
   return (
   <div className="carousel-item">
     <article className="card w-80 overflow-hidden bg-base-100 shadow-sm">
-      <figure className="h-44 shrink-0 bg-base-200">
+      <figure className="aspect-video w-full shrink-0 bg-base-200">
         {image && image !== failedImage ? (
           <img className="h-full w-full object-cover" src={image} alt="" loading={lazy ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onError={() => setFailedImage(image)} />
         ) : (

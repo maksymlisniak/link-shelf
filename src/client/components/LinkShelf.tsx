@@ -17,11 +17,19 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   const [hasMore, setHasMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [showUpdating, setShowUpdating] = useState(false);
   const [listError, setListError] = useState("");
   const [formError, setFormError] = useState("");
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<LinkCard | null>(null);
+
+  useEffect(() => {
+    if (!loading || !hasLoaded) { setShowUpdating(false); return; }
+    const timer = setTimeout(() => setShowUpdating(true), 500);
+    return () => clearTimeout(timer);
+  }, [loading, hasLoaded]);
 
   useEffect(() => {
     const nextSearch = searchInput.trim();
@@ -40,7 +48,7 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
     if (search) query.set("q", search);
     apiRequest(getToken, `/api/links?${query}`, { signal: controller.signal })
       .then((response) => response.json() as Promise<LinkPage>)
-      .then((data) => { if (!controller.signal.aborted) { setItems(data.items); setHasMore(data.hasMore); } })
+      .then((data) => { if (!controller.signal.aborted) { setItems(data.items); setHasMore(data.hasMore); setHasLoaded(true); } })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Could not load links");
       })
@@ -88,16 +96,18 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   return (
     <>
       <Hero onAdd={openAddDialog} />
-      <section className="min-h-72 p-5" aria-label="Saved links">
+      <section className="min-h-[320px] p-5" aria-label="Saved links">
         <div className="mx-auto mb-5 flex max-w-xl gap-2" role="search">
           <label htmlFor="search-links" className="sr-only">Search saved links</label>
           <input id="search-links" type="search" className="input input-bordered w-full" maxLength={200} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search links" />
         </div>
-        {loading ? (
+        {hasLoaded && <div className="min-h-6 text-sm text-base-content/60" role="status">{showUpdating ? "Updating links…" : ""}</div>}
+        {listError && <div role="alert" className="mb-3"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>}
+        {loading && !hasLoaded ? (
           <div role="status" aria-label="Loading links" className="flex w-full gap-4 overflow-hidden p-1">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} aria-hidden="true" className="card w-80 shrink-0 overflow-hidden bg-base-100 shadow-sm">
-                <div className="skeleton h-44 w-full rounded-none" />
+                <div className="skeleton aspect-video w-full rounded-none" />
                 <div className="card-body gap-3">
                   <div className="skeleton h-4 w-28" />
                   <div className="skeleton h-6 w-48" />
@@ -108,20 +118,18 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
               </div>
             ))}
           </div>
-        ) : listError ? (
-          <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
-        ) : items.length === 0 && search ? (
+        ) : !hasLoaded ? null : items.length === 0 && search ? (
           <p role="status" className="py-10 text-center text-base-content/70">No links found. Try a different search.</p>
         ) : items.length === 0 ? (
           <EmptyShelf />
         ) : (
           <LinkCarousel items={items} onDelete={(item) => { setSelected(item); setFormError(""); deleteDialog.current?.showModal(); }} />
         )}
-        {!loading && !listError && (page > 1 || hasMore) && (
+        {hasLoaded && (page > 1 || hasMore) && (
           <div className="flex justify-center items-center gap-4 mt-4">
-            <button type="button" className="btn btn-sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <button type="button" className="btn btn-sm" disabled={loading || !!listError || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
             <span>Page {page}</span>
-            <button type="button" className="btn btn-sm" disabled={!hasMore} onClick={() => setPage(page + 1)}>Next</button>
+            <button type="button" className="btn btn-sm" disabled={loading || !!listError || !hasMore} onClick={() => setPage(page + 1)}>Next</button>
           </div>
         )}
       </section>

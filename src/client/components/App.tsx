@@ -9,8 +9,8 @@ import ExportData from "./ExportData";
 const publishableKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
 
 const AuthenticatedShelf = () => {
-  const { getToken } = useAuth();
-  return <LinkShelf getToken={getToken} />;
+  const { getToken, userId } = useAuth();
+  return <LinkShelf key={userId} getToken={getToken} />;
 };
 
 const AuthContent = () => {
