@@ -1,46 +1,113 @@
-# Astro Starter Kit: Basics
+# Link Shelf
+
+Link Shelf is a small app for saving and browsing links. Add a URL and the server attempts to retrieve the page's title, description, and preview image. Links can be browsed with pagination, shared, and deleted after confirmation.
+
+If a site responds but its metadata cannot be read, the link is still saved with the hostname as its title. A page that responds with 404 or 410 is not saved. A network failure is reported to the user.
+
+## Technology
+
+- **Frontend:** Astro, React, TypeScript, Tailwind CSS, daisyUI, and Lucide icons.
+- **API:** Hono on Cloudflare Workers, with Zod request validation and htmlparser2 for page metadata.
+- **Database:** Cloudflare D1 (SQLite), Drizzle ORM, and Drizzle Kit migrations.
+- **Tooling and tests:** Bun, Wrangler, ESLint, Miniflare, React Testing Library, and Happy DOM.
+
+## Run locally
+
+Requirements: [Bun](https://bun.sh/) and Node.js 22.23.4 or newer, as specified in `package.json`. Run commands from the project root.
+
+1. Install dependencies and build the client assets required by the Worker:
+
+   ```sh
+   bun install
+   bun run build:client
+   ```
+
+2. Apply the migrations to the local development D1 database:
+
+   ```sh
+   bun run db:migrate:dev
+   ```
+
+   Wrangler keeps this database locally. This command does not apply migrations to the remote production database.
+
+3. Start the Astro development server in the background:
+
+   ```sh
+   bun run --bun astro dev --background
+   ```
+
+4. In a terminal, start the Worker:
+
+   ```sh
+   bun run worker
+   ```
+
+Open the URL printed by Astro, normally <http://localhost:4321>. Astro proxies `/api` requests to the Worker at `http://localhost:8787`, so both servers need to be running. Stop the Worker with `Ctrl+C`.
+
+Manage the background Astro server with:
 
 ```sh
-bun create astro@latest -- --template basics
+bun run --bun astro dev status
+bun run --bun astro dev logs
+bun run --bun astro dev stop
 ```
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+## API
 
-## 🚀 Project Structure
+The API is available under `/api`:
 
-Inside of your Astro project, you'll see the following folders and files:
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/health` | Check whether the Worker is responding. |
+| `POST` | `/api/links` | Save a link and fetch its metadata. |
+| `GET` | `/api/links?page=1&limit=20` | List links, newest first. `page` defaults to 1; `limit` defaults to 20 and is capped at 100. |
+| `DELETE` | `/api/links/:id` | Delete a link by ID. |
+
+For example, with the local Worker running:
+
+```sh
+curl -X POST http://localhost:8787/api/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com"}'
+
+curl 'http://localhost:8787/api/links?page=1&limit=20'
+
+curl -X DELETE http://localhost:8787/api/links/1
+```
+
+A successful `POST` returns the saved link with status `201`. A list response contains `items`, `page`, `limit`, and `hasMore`. A successful deletion returns `204`; an unknown ID returns `404`. Invalid input returns `400` and a JSON object with an `error` message.
+
+The API currently has no authentication. Adding a link makes an outbound request to the supplied URL; access controls and safeguards for outbound requests are needed before exposing the service publicly.
+
+## Tests and checks
+
+```sh
+bun test                         # all tests
+bun test src/client/components/LinkShelf.test.tsx
+bun run lint
+bunx tsc --noEmit
+```
+
+Server tests use an isolated temporary Miniflare D1 database, apply the migrations, and dispose of the database after each test. Miniflare needs a local loopback port. Client tests use React Testing Library and Happy DOM.
+
+## Database and deployment commands
+
+| Command | Purpose |
+| --- | --- |
+| `bun run db:generate` | Generate migrations from the Drizzle schema. |
+| `bun run db:migrate:dev` | Apply migrations to the local development D1 database. |
+| `bun run db:migrate:prod` | Apply migrations to the remote production D1 database. |
+| `bun run dryrun:prod` | Build the client and run a Wrangler deployment dry run. |
+| `bun run deploy:prod` | Build and deploy to the configured production Worker. |
+
+Production commands require appropriate Cloudflare authentication and access to the configured Worker and D1 database. Review `wrangler.jsonc` and the target environment before running them.
+
+## Project structure
 
 ```text
-/
-├── public/
-│   └── favicon.svg
-├── src
-│   ├── assets
-│   │   └── astro.svg
-│   ├── components
-│   │   └── Welcome.astro
-│   ├── layouts
-│   │   └── Layout.astro
-│   └── pages
-│       └── index.astro
-└── package.json
+src/client/                 Astro pages, React components, and styles
+src/server/index.ts         Hono Worker entry point
+src/server/links/           Link routes, service, and tests
+src/server/db/              D1 binding, Drizzle schema, and migrations
+test/                       Shared test database and DOM setup
 ```
-
-To learn more about the folder structure of an Astro project, refer to [our guide on project structure](https://docs.astro.build/en/basics/project-structure/).
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `bun install`             | Installs dependencies                            |
-| `bun dev`             | Starts local dev server at `localhost:4321`      |
-| `bun build`           | Build your production site to `./dist/`          |
-| `bun preview`         | Preview your build locally, before deploying     |
-| `bun astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `bun astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
