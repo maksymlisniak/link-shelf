@@ -13,6 +13,34 @@ const htmlResponse = (html: string) => new Response(html, {
 const fetchResponse = (response: Response) => async () => response;
 
 describe("links service", () => {
+  it("validates each redirect and uses one timeout for the chain", async () => {
+    const calls: string[] = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const service = createLinksService(testDb.database, "user_test", async (url, init) => {
+      calls.push(url); signals.push(init?.signal);
+      expect(init?.redirect).toBe("manual");
+      return calls.length === 1 ? new Response(null, { status: 302, headers: { location: "/final" } }) : htmlResponse('<title>Final</title><meta property="og:image" content="/cover.png">');
+    });
+    expect(await service.save("https://example.com/start")).toMatchObject({ url: "https://example.com/final", image: "https://example.com/cover.png" });
+    expect(calls).toEqual(["https://example.com/start", "https://example.com/final"]);
+    expect(signals[0]).toBe(signals[1]);
+  });
+
+  it("rejects unsafe, cyclic, missing and excessive redirects without saving", async () => {
+    for (const location of ["http://127.0.0.1/", "http://[::1]/", "file:///etc/passwd", "/start", "http://["]) {
+      let calls = 0;
+      const service = createLinksService(testDb.database, "user_test", async () => { calls++; return new Response(null, { status: 302, headers: { location } }); });
+      await expect(service.save("https://example.com/start")).rejects.toThrow();
+      expect(calls).toBe(1);
+    }
+    const missing = createLinksService(testDb.database, "user_test", async () => new Response(null, { status: 302 }));
+    await expect(missing.save("https://example.com/start")).rejects.toThrow("invalid redirect");
+    let count = 0;
+    const excessive = createLinksService(testDb.database, "user_test", async () => new Response(null, { status: 302, headers: { location: `/hop${++count}` } }));
+    await expect(excessive.save("https://example.com/start")).rejects.toThrow("too many redirects");
+    expect(count).toBe(6);
+    expect(await getDb(testDb.database).select().from(links)).toHaveLength(0);
+  });
   it("rejects local and special-purpose addresses before fetching", async () => {
     let calls = 0;
     const service = createLinksService(testDb.database, "user_test", async () => { calls++; return new Response("ok"); });

@@ -6,8 +6,32 @@ import { links } from "../db/schema";
 import { parsePublicUrl } from "./public-url";
 
 const MAX_HTML_BYTES = 1024 * 1024;
+const MAX_REDIRECTS = 5;
 
 export class LinkFetchError extends Error {}
+
+async function fetchPublicPage(start: URL, fetchPage: (url: string, init?: RequestInit) => Promise<Response>) {
+  const signal = AbortSignal.timeout(10000);
+  const visited = new Set<string>();
+  let current = start;
+  for (let redirects = 0; ; redirects++) {
+    if (visited.has(current.href)) throw new LinkFetchError("This link has a redirect loop.");
+    visited.add(current.href);
+    let response: Response;
+    try { response = await fetchPage(current.href, { headers: { Accept: "text/html" }, redirect: "manual", signal }); }
+    catch { throw new LinkFetchError("We couldn't reach this page. Please check the link and try again."); }
+    if (![301, 302, 303, 307, 308].includes(response.status)) return { response, finalUrl: current };
+    const location = response.headers.get("location");
+    void response.body?.cancel().catch(() => {});
+    if (!location) throw new LinkFetchError("This page returned an invalid redirect.");
+    if (redirects >= MAX_REDIRECTS) throw new LinkFetchError("This link has too many redirects.");
+    let next: URL;
+    try { next = new URL(location, current); }
+    catch { throw new LinkFetchError("This page returned an invalid redirect."); }
+    if (next.href.length > 2048) throw new LinkFetchError("The redirect URL is too long.");
+    current = parsePublicUrl(next.href);
+  }
+}
 
 function webUrl(value: string, base?: string): URL {
   const url = new URL(value, base);
@@ -87,17 +111,7 @@ export function createLinksService(
   return {
     async save(url: string) {
       const requestedUrl = parsePublicUrl(url);
-      let response: Response;
-      try {
-        response = await fetchPage(requestedUrl.href, {
-          headers: { Accept: "text/html" },
-          signal: AbortSignal.timeout(10000),
-        });
-      } catch {
-        throw new LinkFetchError(
-          "We couldn't reach this page. Please check the link and try again.",
-        );
-      }
+      const { response, finalUrl } = await fetchPublicPage(requestedUrl, fetchPage);
       if (response.status === 404 || response.status === 410) {
         await response.body?.cancel().catch(() => {});
         throw new LinkFetchError(
@@ -105,7 +119,6 @@ export function createLinksService(
         );
       }
       const contentType = response.headers.get("content-type") || "";
-      let finalUrl = requestedUrl;
       let data: ReturnType<typeof metadata> = {
         title: "",
         description: null,
@@ -116,7 +129,6 @@ export function createLinksService(
         /^\s*(text\/html|application\/xhtml\+xml)(\s*;|\s*$)/i.test(contentType)
       ) {
         try {
-          finalUrl = webUrl(response.url || requestedUrl.href);
           data = metadata(await readHtml(response));
         } catch {
           // Keep the link even when metadata cannot be read.
