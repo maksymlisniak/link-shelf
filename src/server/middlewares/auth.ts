@@ -5,6 +5,7 @@ import { createMiddleware } from "hono/factory";
 export type AppEnv = {
   Bindings: {
     DB: D1Database;
+    LINK_SAVE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;

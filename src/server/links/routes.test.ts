@@ -9,7 +9,8 @@ const fetchPage = async () => new Response('<title>Example</title><meta name="de
   headers: { "content-type": "text/html" },
 });
 const app = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "user_test"); await next(); }).route("/api/links", createLinksRoutes(fetchPage));
-const request = (path: string, init?: RequestInit) => app.request(path, init, { DB: testDb.database });
+const allowSaves = { limit: async () => ({ success: true }) };
+const request = (path: string, init?: RequestInit) => app.request(path, init, { DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
 const addLink = (url: string) => request("/api/links", {
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -17,6 +18,33 @@ const addLink = (url: string) => request("/api/links", {
 });
 
 describe("links endpoints", () => {
+  it("limits save attempts per authenticated user before fetching", async () => {
+    const counts = new Map<string, number>();
+    let fetches = 0;
+    const limiter = { limit: async ({ key }: { key: string }) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return { success: count <= 10 };
+    } };
+    const testApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", c.req.header("test-user") ?? "alice"); await next(); }).route("/api/links", createLinksRoutes(async () => { fetches++; return new Response("ok"); }));
+    const save = (user: string) => testApp.request("/api/links", { method: "POST", headers: { "test-user": user }, body: JSON.stringify({ url: "https://example.com" }) }, { DB: testDb.database, LINK_SAVE_LIMITER: limiter });
+    for (let i = 0; i < 10; i++) expect((await save("alice")).status).toBe(201);
+    const limited = await save("alice");
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "Too many link saves. Please try again later." });
+    expect(fetches).toBe(10);
+    expect((await save("bob")).status).toBe(201);
+    expect(fetches).toBe(11);
+  });
+
+  it("fails closed if the rate limiter is unavailable", async () => {
+    let fetched = false;
+    const testApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "alice"); await next(); }).route("/api/links", createLinksRoutes(async () => { fetched = true; return new Response("ok"); }));
+    const response = await testApp.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com" }) }, { DB: testDb.database, LINK_SAVE_LIMITER: { limit: async () => { throw new Error("unavailable"); } } });
+    expect(response.status).toBe(503);
+    expect(fetched).toBe(false);
+  });
+
   it("enforces URL and streamed body size limits", async () => {
     const base = "https://example.com/";
     expect((await addLink(base + "a".repeat(2048 - base.length))).status).toBe(201);
@@ -69,7 +97,7 @@ describe("links endpoints", () => {
     const failureApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "user_test"); await next(); }).route("/api/links", createLinksRoutes(async () => new Response("error", { status: 403 })));
     const result = await failureApp.request("/api/links", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: "https://example.com" }),
-    }, { DB: testDb.database });
+    }, { DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
     expect(result.status).toBe(201);
     expect(await result.json()).toMatchObject({ title: "example.com", description: null, image: null });
     const list = await (await request("/api/links")).json() as { items: unknown[] };

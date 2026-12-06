@@ -7,6 +7,9 @@
     "directory": "./dist",
     "binding": "ASSETS",
   },
+  "ratelimits": [
+    { "name": "LINK_SAVE_LIMITER", "namespace_id": "1940167301", "simple": { "limit": 10, "period": 60 } },
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -17,6 +20,9 @@
   ],
   "env": {
     "production": {
+      "ratelimits": [
+        { "name": "LINK_SAVE_LIMITER", "namespace_id": "1940167302", "simple": { "limit": 10, "period": 60 } },
+      ],
       "observability": {
         "enabled": true,
         "head_sampling_rate": 1,

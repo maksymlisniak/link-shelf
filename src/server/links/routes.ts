@@ -53,6 +53,10 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   });
 
   routes.post("/", async (c) => {
+    let allowed: boolean;
+    try { ({ success: allowed } = await c.env.LINK_SAVE_LIMITER.limit({ key: c.get("userId") })); }
+    catch { return c.json({ error: "Unable to check the save limit. Please try again later." }, 503); }
+    if (!allowed) return c.json({ error: "Too many link saves. Please try again later." }, 429);
     let body: unknown;
     try { body = await readJsonBody(c.req.raw); } catch (error) {
       if (error instanceof BodyTooLargeError) return c.json({ error: "Request body must not exceed 8 KB" }, 413);
