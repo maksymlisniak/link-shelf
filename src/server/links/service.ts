@@ -10,7 +10,11 @@ export class LinkFetchError extends Error {}
 
 function webUrl(value: string, base?: string): URL {
   const url = new URL(value, base);
-  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password
+  ) {
     throw new Error("URL must be an HTTP or HTTPS address without credentials");
   }
   return url;
@@ -27,7 +31,8 @@ async function readHtml(response: Response): Promise<string> {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > MAX_HTML_BYTES) throw new Error("Page exceeds the 1 MB size limit");
+      if (bytes > MAX_HTML_BYTES)
+        throw new Error("Page exceeds the 1 MB size limit");
       html += decoder.decode(value, { stream: true });
     }
     return html + decoder.decode();
@@ -44,18 +49,31 @@ function metadata(html: string) {
     onopentag(name, attributes) {
       if (name === "title") inTitle = true;
       if (name === "meta") {
-        const key = (attributes.property || attributes.name || "").toLowerCase();
+        const key = (
+          attributes.property ||
+          attributes.name ||
+          ""
+        ).toLowerCase();
         const content = attributes.content?.trim();
         if (key && content && !values.has(key)) values.set(key, content);
       }
     },
-    ontext(text) { if (inTitle) title += text; },
-    onclosetag(name) { if (name === "title") inTitle = false; },
+    ontext(text) {
+      if (inTitle) title += text;
+    },
+    onclosetag(name) {
+      if (name === "title") inTitle = false;
+    },
   });
   parser.end(html);
   return {
-    title: values.get("og:title") || values.get("twitter:title") || title.trim(),
-    description: values.get("og:description") || values.get("twitter:description") || values.get("description") || null,
+    title:
+      values.get("og:title") || values.get("twitter:title") || title.trim(),
+    description:
+      values.get("og:description") ||
+      values.get("twitter:description") ||
+      values.get("description") ||
+      null,
     image: values.get("og:image") || values.get("twitter:image") || null,
   };
 }
@@ -74,16 +92,27 @@ export function createLinksService(
           signal: AbortSignal.timeout(10000),
         });
       } catch {
-        throw new LinkFetchError("We couldn't reach this page. Please check the link and try again.");
+        throw new LinkFetchError(
+          "We couldn't reach this page. Please check the link and try again.",
+        );
       }
       if (response.status === 404 || response.status === 410) {
         await response.body?.cancel().catch(() => {});
-        throw new LinkFetchError("This page could not be found. Please check the link.");
+        throw new LinkFetchError(
+          "This page could not be found. Please check the link.",
+        );
       }
       const contentType = response.headers.get("content-type") || "";
       let finalUrl = requestedUrl;
-      let data: ReturnType<typeof metadata> = { title: "", description: null, image: null };
-      if (response.ok && /^\s*(text\/html|application\/xhtml\+xml)(\s*;|\s*$)/i.test(contentType)) {
+      let data: ReturnType<typeof metadata> = {
+        title: "",
+        description: null,
+        image: null,
+      };
+      if (
+        response.ok &&
+        /^\s*(text\/html|application\/xhtml\+xml)(\s*;|\s*$)/i.test(contentType)
+      ) {
         try {
           finalUrl = webUrl(response.url || requestedUrl.href);
           data = metadata(await readHtml(response));
@@ -95,25 +124,43 @@ export function createLinksService(
       }
       let image: string | null = null;
       if (data.image) {
-        try { image = webUrl(data.image, finalUrl.href).href; } catch { /* Ignore invalid image URLs. */ }
+        try {
+          image = webUrl(data.image, finalUrl.href).href;
+        } catch {
+          /* Ignore invalid image URLs. */
+        }
       }
-      const [saved] = await getDb(database).insert(links).values({
-        url: finalUrl.href,
-        host: finalUrl.host,
-        title: data.title || finalUrl.host,
-        description: data.description,
-        image,
-      }).returning();
+      const [saved] = await getDb(database)
+        .insert(links)
+        .values({
+          url: finalUrl.href,
+          host: finalUrl.host,
+          title: data.title || finalUrl.host,
+          description: data.description,
+          image,
+        })
+        .returning();
       return saved;
     },
     async list(page: number, limit: number) {
-      const rows = await getDb(database).select().from(links)
+      const rows = await getDb(database)
+        .select()
+        .from(links)
         .orderBy(desc(links.createdAt), desc(links.id))
-        .limit(limit + 1).offset((page - 1) * limit);
-      return { items: rows.slice(0, limit), page, limit, hasMore: rows.length > limit };
+        .limit(limit + 1)
+        .offset((page - 1) * limit);
+      return {
+        items: rows.slice(0, limit),
+        page,
+        limit,
+        hasMore: rows.length > limit,
+      };
     },
     async delete(id: number) {
-      const deleted = await getDb(database).delete(links).where(eq(links.id, id)).returning({ id: links.id });
+      const deleted = await getDb(database)
+        .delete(links)
+        .where(eq(links.id, id))
+        .returning({ id: links.id });
       return deleted.length > 0;
     },
   };
