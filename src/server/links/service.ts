@@ -70,24 +70,28 @@ export function createLinksService(
       let response: Response;
       try {
         response = await fetchPage(requestedUrl.href, {
-        headers: { Accept: "text/html" },
-        signal: AbortSignal.timeout(10000),
+          headers: { Accept: "text/html" },
+          signal: AbortSignal.timeout(10000),
         });
       } catch {
-        throw new LinkFetchError("Could not fetch page");
+        throw new LinkFetchError("We couldn't reach this page. Please check the link and try again.");
       }
-      if (!response.ok) throw new LinkFetchError(`Could not fetch page: HTTP ${response.status}`);
+      if (response.status === 404 || response.status === 410) {
+        await response.body?.cancel().catch(() => {});
+        throw new LinkFetchError("This page could not be found. Please check the link.");
+      }
       const contentType = response.headers.get("content-type") || "";
-      if (!/^\s*(text\/html|application\/xhtml\+xml)(\s*;|\s*$)/i.test(contentType)) {
-        throw new LinkFetchError("URL does not point to an HTML page");
-      }
-      let finalUrl: URL;
-      let data: ReturnType<typeof metadata>;
-      try {
-        finalUrl = webUrl(response.url || requestedUrl.href);
-        data = metadata(await readHtml(response));
-      } catch {
-        throw new LinkFetchError("Could not read page metadata");
+      let finalUrl = requestedUrl;
+      let data: ReturnType<typeof metadata> = { title: "", description: null, image: null };
+      if (response.ok && /^\s*(text\/html|application\/xhtml\+xml)(\s*;|\s*$)/i.test(contentType)) {
+        try {
+          finalUrl = webUrl(response.url || requestedUrl.href);
+          data = metadata(await readHtml(response));
+        } catch {
+          // Keep the link even when metadata cannot be read.
+        }
+      } else {
+        await response.body?.cancel().catch(() => {});
       }
       let image: string | null = null;
       if (data.image) {

@@ -44,13 +44,14 @@ describe("links endpoints", () => {
     expect((await request("/api/links/nope", { method: "DELETE" })).status).toBe(400);
   });
 
-  it("reports failed page fetches without saving", async () => {
-    const failureApp = new Hono().route("/api/links", createLinksRoutes(async () => new Response("error", { status: 503 })));
+  it("saves a link without metadata when the site refuses the request", async () => {
+    const failureApp = new Hono().route("/api/links", createLinksRoutes(async () => new Response("error", { status: 403 })));
     const result = await failureApp.request("/api/links", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: "https://example.com" }),
     }, { DB: testDb.database });
-    expect(result.status).toBe(502);
+    expect(result.status).toBe(201);
+    expect(await result.json()).toMatchObject({ title: "example.com", description: null, image: null });
     const list = await (await request("/api/links")).json() as { items: unknown[] };
-    expect(list.items).toHaveLength(0);
+    expect(list.items).toHaveLength(1);
   });
 });

@@ -13,6 +13,24 @@ const htmlResponse = (html: string) => new Response(html, {
 const fetchResponse = (response: Response) => async () => response;
 
 describe("links service", () => {
+  it("saves the address without metadata when a site blocks the request", async () => {
+    const calls: string[] = [];
+    const service = createLinksService(testDb.database, async (url) => {
+      calls.push(url);
+      return new Response("Forbidden", { status: 403 });
+    });
+    const saved = await service.save("https://www.npmjs.com/package/concurrently");
+    expect(calls).toEqual(["https://www.npmjs.com/package/concurrently"]);
+    expect(saved).toMatchObject({ url: calls[0], host: "www.npmjs.com", title: "www.npmjs.com", description: null, image: null });
+    expect(await getDb(testDb.database).select().from(links)).toHaveLength(1);
+  });
+
+  it("reports a friendly error on network failures", async () => {
+    const service = createLinksService(testDb.database, async () => { throw new Error("network error"); });
+    await expect(service.save("https://example.org/"))
+      .rejects.toThrow("We couldn't reach this page. Please check the link and try again.");
+  });
+
   it("extracts Open Graph metadata and persists the link", async () => {
     const service = createLinksService(testDb.database, fetchResponse(htmlResponse(`
       <title>Fallback</title><meta name="description" content="Fallback description">
@@ -43,12 +61,19 @@ describe("links service", () => {
     expect(saved).toMatchObject({ title: "example.org", description: null, image: null });
   });
 
-  it("does not save failed, non-HTML or invalid requests", async () => {
-    const service = createLinksService(testDb.database, fetchResponse(new Response("missing", { status: 404 })));
-    await expect(service.save("https://example.org/")).rejects.toThrow("HTTP 404");
-    await expect(service.save("file:///etc/passwd")).rejects.toThrow();
-    const nonHtml = createLinksService(testDb.database, fetchResponse(new Response("image", { headers: { "content-type": "image/png" } })));
-    await expect(nonHtml.save("https://example.org/image")).rejects.toThrow("HTML");
+  it("does not save missing or invalid links", async () => {
+    for (const status of [404, 410]) {
+      const service = createLinksService(testDb.database, fetchResponse(new Response("missing", { status })));
+      await expect(service.save("https://example.org/")).rejects.toThrow("This page could not be found");
+      await expect(service.save("file:///etc/passwd")).rejects.toThrow();
+    }
     expect(await getDb(testDb.database).select().from(links)).toHaveLength(0);
+  });
+
+  it("saves links when the response is not HTML or metadata exceeds the size limit", async () => {
+    const nonHtml = createLinksService(testDb.database, fetchResponse(new Response("image", { headers: { "content-type": "image/png" } })));
+    expect(await nonHtml.save("https://example.org/image")).toMatchObject({ title: "example.org", image: null });
+    const largePage = createLinksService(testDb.database, fetchResponse(htmlResponse("x".repeat(1024 * 1024 + 1))));
+    expect(await largePage.save("https://example.org/large")).toMatchObject({ title: "example.org", description: null });
   });
 });
