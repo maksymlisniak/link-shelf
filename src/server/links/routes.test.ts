@@ -20,6 +20,23 @@ const addLink = (url: string) => request("/api/links", {
 });
 
 describe("links endpoints", () => {
+  it("searches title, host and description within the current user's links", async () => {
+    await getDb(testDb.database).insert(links).values([
+      { userId: "user_test", url: "https://example.com/a", host: "example.com", title: "Astro Guide", description: null },
+      { userId: "user_test", url: "https://astro.dev/", host: "astro.dev", title: "Other", description: null },
+      { userId: "user_test", url: "https://example.com/c", host: "example.com", title: "Third", description: "Learning ASTRO" },
+      { userId: "other_user", url: "https://example.com/private", host: "example.com", title: "Astro private" },
+    ]);
+    const first = await (await request("/api/links?q=astro&limit=2")).json() as { items: { title: string }[]; hasMore: boolean };
+    const second = await (await request("/api/links?q=astro&limit=2&page=2")).json() as { items: { title: string }[]; hasMore: boolean };
+    expect(first.items).toHaveLength(2);
+    expect(first.hasMore).toBe(true);
+    expect(second.items).toHaveLength(1);
+    expect([...first.items, ...second.items].map((item) => item.title)).not.toContain("Astro private");
+    const none = await (await request("/api/links?q=%25")).json() as { items: unknown[] };
+    expect(none.items).toHaveLength(0);
+    expect((await request(`/api/links?q=${"a".repeat(201)}`)).status).toBe(400);
+  });
   it("exports every user's bookmarks safely and without caching", async () => {
     const empty = await request("/api/links/export");
     expect(await empty.text()).toContain("<!DOCTYPE NETSCAPE-Bookmark-file-1>");

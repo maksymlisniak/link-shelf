@@ -37,6 +37,7 @@ const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number)
 const pagination = z.object({
   page: positiveInteger.pipe(z.number().max(1_000_000)).optional().default(1),
   limit: positiveInteger.pipe(z.number().max(100)).optional().default(20),
+  q: z.string().trim().max(200).optional().default(""),
 });
 const createLink = z.object({
   url: z.url().max(MAX_URL_LENGTH).refine((value) => {
@@ -59,7 +60,7 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.get("/", async (c) => {
     const result = pagination.safeParse(c.req.query());
     if (!result.success) return c.json({ error: "Invalid pagination parameters" }, 400);
-    return c.json(await createLinksService(c.env.DB, c.get("userId"), fetchPage).list(result.data.page, result.data.limit));
+    return c.json(await createLinksService(c.env.DB, c.get("userId"), fetchPage).list(result.data.page, result.data.limit, result.data.q));
   });
 
   routes.post("/", async (c) => {

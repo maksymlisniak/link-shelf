@@ -46,8 +46,11 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     if (failList) return Response.json({ error: "Could not load" }, { status: 500 });
-    const page = Number(new URL(url, "http://localhost").searchParams.get("page"));
-    return Response.json({ items: links.slice((page - 1) * 20, page * 20), hasMore: links.length > page * 20 });
+    const params = new URL(url, "http://localhost").searchParams;
+    const page = Number(params.get("page"));
+    const query = (params.get("q") ?? "").toLowerCase();
+    const filtered = links.filter((item) => [item.title, item.host, item.description ?? ""].some((value) => value.toLowerCase().includes(query)));
+    return Response.json({ items: filtered.slice((page - 1) * 20, page * 20), hasMore: filtered.length > page * 20 });
   }) as unknown as typeof fetch;
 });
 
@@ -56,6 +59,17 @@ afterEach(() => {
 });
 
 describe("LinkShelf", () => {
+  it("searches saved links and shows when no matches are found", async () => {
+    links = [card(1), card(2)];
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    const user = dom.userEvent.setup({ document: dom.document });
+    await ui.findByText("Link 1");
+    await user.type(ui.getByRole("searchbox", { name: "Search saved links" }), "missing");
+    expect(await ui.findByText("No links found. Try a different search.")).toBeTruthy();
+    expect(requests.some((entry) => entry.url.includes("q=missing"))).toBe(true);
+    await user.clear(ui.getByRole("searchbox", { name: "Search saved links" }));
+    expect(await ui.findByText("Link 1")).toBeTruthy();
+  });
   it("shares the saved URL with the system share menu", async () => {
     links = [card(1)];
     const ui = dom.render(<LinkShelf getToken={getToken} />);

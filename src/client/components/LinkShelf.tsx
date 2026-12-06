@@ -12,6 +12,8 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<LinkCard[]>([]);
   const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
   const [hasMore, setHasMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -22,12 +24,21 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   const [selected, setSelected] = useState<LinkCard | null>(null);
 
   useEffect(() => {
+    const nextSearch = searchInput.trim();
+    if (nextSearch === search) return;
+    const timer = setTimeout(() => { setPage(1); setSearch(nextSearch); }, 350);
+    return () => clearTimeout(timer);
+  }, [searchInput, search]);
+
+  useEffect(() => {
     const controller = new AbortController();
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); setListError("Loading is taking longer than expected. Please try again."); setLoading(false); }, 15000);
     setLoading(true);
     setListError("");
-    apiRequest(getToken, `/api/links?page=${page}&limit=20`, { signal: controller.signal })
+    const query = new URLSearchParams({ page: String(page), limit: "20" });
+    if (search) query.set("q", search);
+    apiRequest(getToken, `/api/links?${query}`, { signal: controller.signal })
       .then((response) => response.json() as Promise<LinkPage>)
       .then((data) => { if (!controller.signal.aborted) { setItems(data.items); setHasMore(data.hasMore); } })
       .catch((error: unknown) => {
@@ -35,7 +46,7 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
       })
       .finally(() => { clearTimeout(timeout); if (!controller.signal.aborted && !timedOut) setLoading(false); });
     return () => { clearTimeout(timeout); controller.abort(); };
-  }, [page, refresh, getToken]);
+  }, [page, refresh, getToken, search]);
 
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -78,6 +89,10 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
     <>
       <Hero onAdd={openAddDialog} />
       <section className="min-h-72 p-5" aria-label="Saved links">
+        <div className="mx-auto mb-5 flex max-w-xl gap-2" role="search">
+          <label htmlFor="search-links" className="sr-only">Search saved links</label>
+          <input id="search-links" type="search" className="input input-bordered w-full" maxLength={200} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search links" />
+        </div>
         {loading ? (
           <div role="status" aria-label="Loading links" className="flex w-full gap-4 overflow-hidden p-1">
             {Array.from({ length: 4 }, (_, index) => (
@@ -95,6 +110,8 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
           </div>
         ) : listError ? (
           <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
+        ) : items.length === 0 && search ? (
+          <p role="status" className="py-10 text-center text-base-content/70">No links found. Try a different search.</p>
         ) : items.length === 0 ? (
           <EmptyShelf />
         ) : (

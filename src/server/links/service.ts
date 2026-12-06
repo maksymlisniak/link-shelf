@@ -1,6 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { links } from "../db/schema";
 import { parsePublicUrl } from "./public-url";
@@ -165,11 +165,15 @@ export function createLinksService(
         .returning();
       return saved;
     },
-    async list(page: number, limit: number) {
+    async list(page: number, limit: number, search = "") {
       const rows = await getDb(database)
         .select()
         .from(links)
-        .where(eq(links.userId, userId))
+        .where(and(eq(links.userId, userId), search ? or(
+          sql`instr(lower(${links.title}), lower(${search})) > 0`,
+          sql`instr(lower(${links.host}), lower(${search})) > 0`,
+          sql`instr(lower(${links.description}), lower(${search})) > 0`,
+        ) : undefined))
         .orderBy(desc(links.createdAt), desc(links.id))
         .limit(limit + 1)
         .offset((page - 1) * limit);
