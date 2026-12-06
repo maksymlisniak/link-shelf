@@ -87,6 +87,9 @@ describe("links endpoints", () => {
 
   it("rejects malformed inputs", async () => {
     expect((await addLink("ftp://example.com/")).status).toBe(400);
+    const privateAddress = await addLink("http://127.0.0.1/");
+    expect(privateAddress.status).toBe(400);
+    expect(await privateAddress.json()).toEqual({ error: "Please enter a public HTTP or HTTPS URL." });
     expect((await request("/api/links", { method: "POST", body: "{" })).status).toBe(400);
     expect((await request("/api/links?page=0")).status).toBe(400);
     expect((await request("/api/links?limit=101")).status).toBe(400);

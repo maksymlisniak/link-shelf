@@ -3,6 +3,7 @@ import { Parser } from "htmlparser2";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { links } from "../db/schema";
+import { parsePublicUrl } from "./public-url";
 
 const MAX_HTML_BYTES = 1024 * 1024;
 
@@ -85,7 +86,7 @@ export function createLinksService(
 ) {
   return {
     async save(url: string) {
-      const requestedUrl = webUrl(url);
+      const requestedUrl = parsePublicUrl(url);
       let response: Response;
       try {
         response = await fetchPage(requestedUrl.href, {

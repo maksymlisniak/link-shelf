@@ -13,6 +13,17 @@ const htmlResponse = (html: string) => new Response(html, {
 const fetchResponse = (response: Response) => async () => response;
 
 describe("links service", () => {
+  it("rejects local and special-purpose addresses before fetching", async () => {
+    let calls = 0;
+    const service = createLinksService(testDb.database, "user_test", async () => { calls++; return new Response("ok"); });
+    for (const url of ["http://localhost", "http://api.localhost.", "http://router.local", "http://intranet", "http://127.0.0.1", "http://2130706433", "http://0x7f000001", "http://10.0.0.1", "http://169.254.169.254", "http://100.64.0.1", "http://192.0.2.1", "http://224.0.0.1", "http://[::1]", "http://[fc00::1]", "http://[fe80::1]", "http://[::ffff:127.0.0.1]", "https://user:pass@example.com"]) {
+      await expect(service.save(url)).rejects.toThrow();
+    }
+    expect(calls).toBe(0);
+    expect(await getDb(testDb.database).select().from(links)).toHaveLength(0);
+    for (const url of ["https://example.com", "https://8.8.8.8", "https://[2606:4700:4700::1111]"]) await service.save(url);
+    expect(calls).toBe(3);
+  });
   it("keeps links isolated between users", async () => {
     const fetchPage = async () => new Response("<title>Private</title>", { headers: { "content-type": "text/html" } });
     const alice = createLinksService(testDb.database, "alice", fetchPage);

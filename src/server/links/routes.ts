@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../middlewares/auth";
 import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
+import { InvalidPublicUrlError } from "./public-url";
 
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -68,6 +69,7 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
       const saved = await createLinksService(c.env.DB, c.get("userId"), fetchPage).save(result.data.url);
       return c.json(saved, 201);
     } catch (error) {
+      if (error instanceof InvalidPublicUrlError) return c.json({ error: error.message }, 400);
       if (error instanceof LinkFetchError) return c.json({ error: error.message }, 502);
       throw error;
     }

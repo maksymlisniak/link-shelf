@@ -35,6 +35,8 @@ bun run --bun astro dev stop
 
 Link endpoints require a Clerk session token. Links are private to the authenticated user. The server fetches submitted URLs to extract metadata.
 
+Saving links is limited to 10 attempts per user per 60 seconds; Cloudflare enforces this approximately per location and returns `429` when the limit is exceeded. Request bodies are limited to 8 KB (`413` if exceeded), and URLs to 2048 characters (`400` if exceeded).
+
 ## Checks and deployment
 
 ```sh
