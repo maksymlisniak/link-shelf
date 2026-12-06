@@ -15,6 +15,7 @@ async function apiRequest(url: string, init?: RequestInit): Promise<Response> {
 
 const LinkShelf = () => {
   const addDialog = useRef<HTMLDialogElement>(null);
+  const urlInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<LinkCard[]>([]);
   const [page, setPage] = useState(1);
@@ -78,7 +79,7 @@ const LinkShelf = () => {
 
   return (
     <>
-      <Hero onAdd={() => { setFormError(""); addDialog.current?.showModal(); }} />
+      <Hero onAdd={() => { setFormError(""); addDialog.current?.showModal(); urlInput.current?.focus(); }} />
       <section className="p-5" aria-label="Saved links">
         {loading ? <p role="status">Loading links…</p> : listError ? (
           <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
@@ -98,7 +99,7 @@ const LinkShelf = () => {
           <h2 id="add-link-title" className="text-xl font-bold">Save a new link</h2>
           <form onSubmit={add}>
             <label className="form-control block mt-4" htmlFor="link-url">Link URL</label>
-            <input id="link-url" className="input input-bordered w-full mt-2" type="url" required value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com" />
+            <input ref={urlInput} id="link-url" className="input input-bordered w-full mt-2" type="url" required value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com" />
             {formError && <p className="text-error mt-3" role="alert">{formError}</p>}
             <div className="modal-action">
               <button type="button" className="btn" disabled={busy} onClick={() => addDialog.current?.close()}>Cancel</button>

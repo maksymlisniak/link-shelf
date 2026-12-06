@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import LinkItem from "./LinkItem";
 
 export type LinkCard = {
@@ -48,8 +49,8 @@ const LinkCarousel = ({ items, onDelete }: LinkCarouselProps) => {
       <div ref={carouselRef} className="carousel carousel-end w-full gap-4 rounded-box p-1">
         {items.map((item) => <LinkItem key={item.id} {...item} onDelete={() => onDelete(item)} />)}
       </div>
-      {canGoBack && <button type="button" className="btn btn-circle absolute left-3 top-1/2 -translate-y-1/2" aria-label="Previous links" onClick={() => scroll(-1)}>❮</button>}
-      {canGoForward && <button type="button" className="btn btn-circle absolute right-3 top-1/2 -translate-y-1/2" aria-label="Next links" onClick={() => scroll(1)}>❯</button>}
+      {canGoBack && <button type="button" className="btn btn-circle absolute left-3 top-1/2 -translate-y-1/2" aria-label="Previous links" onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></button>}
+      {canGoForward && <button type="button" className="btn btn-circle absolute right-3 top-1/2 -translate-y-1/2" aria-label="Next links" onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></button>}
     </div>
   );
 };

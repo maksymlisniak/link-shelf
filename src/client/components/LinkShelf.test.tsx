@@ -54,6 +54,54 @@ afterEach(() => {
 });
 
 describe("LinkShelf", () => {
+  it("shares the saved URL with the system share menu", async () => {
+    links = [card(1)];
+    const ui = dom.render(<LinkShelf />);
+    const user = dom.userEvent.setup({ document: dom.document });
+    const original = Object.getOwnPropertyDescriptor(navigator, "share");
+    const share = mock(async () => {});
+    Object.defineProperty(navigator, "share", { configurable: true, value: share });
+    try {
+      await user.click(await ui.findByRole("button", { name: "Share Link 1" }));
+      expect(share).toHaveBeenCalledWith({ title: "Link 1", url: "https://example.com/1" });
+    } finally {
+      if (original) Object.defineProperty(navigator, "share", original);
+      else Reflect.deleteProperty(navigator, "share");
+    }
+  });
+
+  it("copies the link when the system share menu is unavailable", async () => {
+    links = [card(1)];
+    const ui = dom.render(<LinkShelf />);
+    const user = dom.userEvent.setup({ document: dom.document });
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, "share");
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = mock(async () => {});
+    Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      await user.click(await ui.findByRole("button", { name: "Share Link 1" }));
+      expect(writeText).toHaveBeenCalledWith("https://example.com/1");
+      expect(await ui.findByText("Link copied to clipboard.")).toBeTruthy();
+    } finally {
+      if (originalShare) Object.defineProperty(navigator, "share", originalShare);
+      else Reflect.deleteProperty(navigator, "share");
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("shows a placeholder when an image is missing or fails to load", async () => {
+    links = [card(1), { ...card(2), image: "https://example.com/image.png" }];
+    const ui = dom.render(<LinkShelf />);
+    const image = await ui.findByRole("img", { name: "Link 2" });
+    const figures = ui.container.querySelectorAll("figure");
+    expect(figures[0].querySelector("svg")).toBeTruthy();
+    dom.fireEvent.error(image);
+    expect(figures[1].querySelector("img")).toBeNull();
+    expect(figures[1].querySelector("svg")).toBeTruthy();
+  });
+
   it("shows an empty shelf and retries a failed list request", async () => {
     failList = true;
     const ui = dom.render(<LinkShelf />);
@@ -70,6 +118,7 @@ describe("LinkShelf", () => {
     await ui.findByText("No links saved yet.");
     await user.click(ui.getByRole("button", { name: "Save a new link" }));
     const dialog = ui.getByRole("dialog", { name: "Save a new link" });
+    expect(dom.document.activeElement).toBe(dom.within(dialog).getByLabelText("Link URL"));
     await user.type(dom.within(dialog).getByLabelText("Link URL"), "https://example.com/new");
     await user.click(dom.within(dialog).getByRole("button", { name: "Save link" }));
     expect(await ui.findByRole("link", { name: "New link" })).toBeTruthy();

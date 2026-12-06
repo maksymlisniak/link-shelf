@@ -37,6 +37,7 @@ export function useTestDom() {
     get document() { return window.document as unknown as Document; },
     get render() { return testingLibrary.render; },
     get within() { return testingLibrary.within; },
+    get fireEvent() { return testingLibrary.fireEvent; },
     get userEvent() { return userEvent; },
   };
 }
