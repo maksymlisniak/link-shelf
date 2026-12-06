@@ -3,8 +3,6 @@
   "name": "link-shelf",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-05",
-  "compatibility_flags": ["nodejs_compat"],
-  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -19,10 +17,8 @@
   ],
   "env": {
     "production": {
-      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "vars": {
         "ENVIRONMENT": "production",
-        "SENTRY_DSN": "https://e76da8d492a74c3c8ccbe255a9c21db5@o4512555096211456.ingest.de.sentry.io/4512555109777488",
       },
 
       "d1_databases": [

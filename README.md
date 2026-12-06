@@ -90,14 +90,6 @@ bunx tsc --noEmit
 
 Server tests use an isolated temporary Miniflare D1 database, apply the migrations, and dispose of the database after each test. Miniflare needs a local loopback port. Client tests use React Testing Library and Happy DOM.
 
-## Sentry
-
-The browser and Worker use separate Sentry projects. Set `PUBLIC_SENTRY_DSN` in `.env` for the Astro client and `SENTRY_DSN` in `.dev.vars` for the local Worker. The client DSN is embedded in the browser build; it is a public identifier, not an authentication token. Restart the dev servers after changing these files. Without a DSN, the corresponding SDK does not send events.
-
-The Worker production DSN is configured in `wrangler.jsonc`; set `PUBLIC_SENTRY_DSN` and a release identifier in `PUBLIC_SENTRY_RELEASE` in the environment when building the production frontend. The Worker uses Cloudflare version metadata for its release. Tracing samples all local requests and 10% in production. Browser Session Replay samples 10% of sessions and captures replays for sessions with errors; Sentry's default masking is enabled. Review Sentry's data settings before using real user data.
-
-Production source map upload is not configured. Without it, minified stack traces may be harder to read. Set up source map upload with a Sentry authentication token in your build environment; never commit the token.
-
 ## Database and deployment commands
 
 | Command | Purpose |
