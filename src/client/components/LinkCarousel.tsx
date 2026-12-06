@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import LinkItem from "./LinkItem";
 
 export type LinkCard = {
+  id: number;
+  url: string;
   title: string;
   host: string;
-  description: string;
-  image: string;
+  description: string | null;
+  image: string | null;
 };
 
-type LinkCarouselProps = { items: LinkCard[] };
+type LinkCarouselProps = { items: LinkCard[]; onDelete: (item: LinkCard) => void };
 
-const LinkCarousel = ({ items }: LinkCarouselProps) => {
+const LinkCarousel = ({ items, onDelete }: LinkCarouselProps) => {
   const carouselRef = useRef<HTMLDivElement>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
@@ -44,7 +46,7 @@ const LinkCarousel = ({ items }: LinkCarouselProps) => {
   return (
     <div className="relative w-full">
       <div ref={carouselRef} className="carousel carousel-end w-full gap-4 rounded-box p-1">
-        {items.map((item) => <LinkItem key={`${item.host}-${item.title}`} {...item} />)}
+        {items.map((item) => <LinkItem key={item.id} {...item} onDelete={() => onDelete(item)} />)}
       </div>
       {canGoBack && <button type="button" className="btn btn-circle absolute left-3 top-1/2 -translate-y-1/2" aria-label="Previous links" onClick={() => scroll(-1)}>❮</button>}
       {canGoForward && <button type="button" className="btn btn-circle absolute right-3 top-1/2 -translate-y-1/2" aria-label="Next links" onClick={() => scroll(1)}>❯</button>}

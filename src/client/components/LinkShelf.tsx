@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import Hero from "./Hero";
+import LinkCarousel, { type LinkCard } from "./LinkCarousel";
+
+type LinkPage = { items: LinkCard[]; hasMore: boolean };
+
+async function apiRequest(url: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed (${response.status})`);
+  }
+  return response;
+}
+
+const LinkShelf = () => {
+  const addDialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [items, setItems] = useState<LinkCard[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<LinkCard | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setListError("");
+    apiRequest(`/api/links?page=${page}&limit=20`, { signal: controller.signal })
+      .then((response) => response.json() as Promise<LinkPage>)
+      .then((data) => { setItems(data.items); setHasMore(data.hasMore); })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Could not load links");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [page, refresh]);
+
+  const add = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setFormError("");
+    try {
+      await apiRequest("/api/links", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      setUrl("");
+      addDialog.current?.close();
+      setPage(1);
+      setRefresh((value) => value + 1);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Could not save link");
+    } finally { setBusy(false); }
+  };
+
+  const remove = async () => {
+    if (!selected || busy) return;
+    setBusy(true);
+    setFormError("");
+    try {
+      await apiRequest(`/api/links/${selected.id}`, { method: "DELETE" });
+      deleteDialog.current?.close();
+      setSelected(null);
+      if (items.length === 1 && page > 1) setPage(page - 1);
+      setRefresh((value) => value + 1);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Could not delete link");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <>
+      <Hero onAdd={() => { setFormError(""); addDialog.current?.showModal(); }} />
+      <section className="p-5" aria-label="Saved links">
+        {loading ? <p role="status">Loading links…</p> : listError ? (
+          <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
+        ) : items.length === 0 ? <p>No links saved yet.</p> : (
+          <LinkCarousel items={items} onDelete={(item) => { setSelected(item); setFormError(""); deleteDialog.current?.showModal(); }} />
+        )}
+        {!loading && !listError && (page > 1 || hasMore) && (
+          <div className="flex justify-center items-center gap-4 mt-4">
+            <button type="button" className="btn btn-sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <span>Page {page}</span>
+            <button type="button" className="btn btn-sm" disabled={!hasMore} onClick={() => setPage(page + 1)}>Next</button>
+          </div>
+        )}
+      </section>
+      <dialog ref={addDialog} className="modal" aria-labelledby="add-link-title" onCancel={(event) => { if (busy) event.preventDefault(); }}>
+        <div className="modal-box">
+          <h2 id="add-link-title" className="text-xl font-bold">Save a new link</h2>
+          <form onSubmit={add}>
+            <label className="form-control block mt-4" htmlFor="link-url">Link URL</label>
+            <input id="link-url" className="input input-bordered w-full mt-2" type="url" required value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com" />
+            {formError && <p className="text-error mt-3" role="alert">{formError}</p>}
+            <div className="modal-action">
+              <button type="button" className="btn" disabled={busy} onClick={() => addDialog.current?.close()}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save link"}</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+      <dialog ref={deleteDialog} className="modal" aria-labelledby="delete-link-title" onCancel={(event) => { if (busy) event.preventDefault(); }}>
+        <div className="modal-box">
+          <h2 id="delete-link-title" className="text-xl font-bold">Delete link?</h2>
+          <p className="mt-4">Remove “{selected?.title}” from your shelf?</p>
+          {formError && <p className="text-error mt-3" role="alert">{formError}</p>}
+          <div className="modal-action">
+            <button type="button" className="btn" disabled={busy} onClick={() => deleteDialog.current?.close()}>Cancel</button>
+            <button type="button" className="btn btn-error" disabled={busy} onClick={remove}>{busy ? "Deleting…" : "Delete"}</button>
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+};
+
+export default LinkShelf;
