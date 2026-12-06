@@ -1,6 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { links } from "../db/schema";
 
@@ -80,6 +80,7 @@ function metadata(html: string) {
 
 export function createLinksService(
   database: D1Database,
+  userId: string,
   fetchPage: (url: string, init?: RequestInit) => Promise<Response> = fetch,
 ) {
   return {
@@ -133,6 +134,7 @@ export function createLinksService(
       const [saved] = await getDb(database)
         .insert(links)
         .values({
+          userId,
           url: finalUrl.href,
           host: finalUrl.host,
           title: data.title || finalUrl.host,
@@ -146,6 +148,7 @@ export function createLinksService(
       const rows = await getDb(database)
         .select()
         .from(links)
+        .where(eq(links.userId, userId))
         .orderBy(desc(links.createdAt), desc(links.id))
         .limit(limit + 1)
         .offset((page - 1) * limit);
@@ -159,7 +162,7 @@ export function createLinksService(
     async delete(id: number) {
       const deleted = await getDb(database)
         .delete(links)
-        .where(eq(links.id, id))
+        .where(and(eq(links.id, id), eq(links.userId, userId)))
         .returning({ id: links.id });
       return deleted.length > 0;
     },

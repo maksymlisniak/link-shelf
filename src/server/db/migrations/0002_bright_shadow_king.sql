@@ -1,0 +1,1 @@
+CREATE INDEX `links_user_created_idx` ON `links` (`user_id`,`created_at`,`id`);

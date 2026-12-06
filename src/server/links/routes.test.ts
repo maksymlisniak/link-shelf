@@ -2,12 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { useTestDatabase } from "../../../test/database";
 import { createLinksRoutes } from "./routes";
+import type { AppEnv } from "../middlewares/auth";
 
 const testDb = useTestDatabase();
 const fetchPage = async () => new Response('<title>Example</title><meta name="description" content="A link">', {
   headers: { "content-type": "text/html" },
 });
-const app = new Hono().route("/api/links", createLinksRoutes(fetchPage));
+const app = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "user_test"); await next(); }).route("/api/links", createLinksRoutes(fetchPage));
 const request = (path: string, init?: RequestInit) => app.request(path, init, { DB: testDb.database });
 const addLink = (url: string) => request("/api/links", {
   method: "POST",
@@ -45,7 +46,7 @@ describe("links endpoints", () => {
   });
 
   it("saves a link without metadata when the site refuses the request", async () => {
-    const failureApp = new Hono().route("/api/links", createLinksRoutes(async () => new Response("error", { status: 403 })));
+    const failureApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "user_test"); await next(); }).route("/api/links", createLinksRoutes(async () => new Response("error", { status: 403 })));
     const result = await failureApp.request("/api/links", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: "https://example.com" }),
     }, { DB: testDb.database });

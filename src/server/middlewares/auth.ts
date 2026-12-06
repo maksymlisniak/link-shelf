@@ -9,6 +9,7 @@ export type AppEnv = {
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;
   };
+  Variables: { userId: string };
 };
 
 export const checkAuthConfig = createMiddleware<AppEnv>(async (c, next) => {
@@ -24,6 +25,8 @@ export const authenticateWithClerk = createMiddleware<AppEnv>((c, next) => clerk
 })(c, next));
 
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
-  if (!getAuth(c)?.userId) return c.json({ error: "Unauthorized" }, 401);
+  const userId = getAuth(c)?.userId;
+  if (!userId) return c.json({ error: "Unauthorized" }, 401);
+  c.set("userId", userId);
   await next();
 });

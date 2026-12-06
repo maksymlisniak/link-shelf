@@ -1,9 +1,8 @@
-import type { D1Database } from "@cloudflare/workers-types";
 import { Hono } from "hono";
+import type { AppEnv } from "../middlewares/auth";
 import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
 
-type Bindings = { DB: D1Database };
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 
 const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number)
@@ -20,12 +19,12 @@ const createLink = z.object({
 });
 
 export function createLinksRoutes(fetchPage?: FetchPage) {
-  const routes = new Hono<{ Bindings: Bindings }>();
+  const routes = new Hono<AppEnv>();
 
   routes.get("/", async (c) => {
     const result = pagination.safeParse(c.req.query());
     if (!result.success) return c.json({ error: "Invalid pagination parameters" }, 400);
-    return c.json(await createLinksService(c.env.DB, fetchPage).list(result.data.page, result.data.limit));
+    return c.json(await createLinksService(c.env.DB, c.get("userId"), fetchPage).list(result.data.page, result.data.limit));
   });
 
   routes.post("/", async (c) => {
@@ -34,7 +33,7 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
     const result = createLink.safeParse(body);
     if (!result.success) return c.json({ error: "Invalid link URL" }, 400);
     try {
-      const saved = await createLinksService(c.env.DB, fetchPage).save(result.data.url);
+      const saved = await createLinksService(c.env.DB, c.get("userId"), fetchPage).save(result.data.url);
       return c.json(saved, 201);
     } catch (error) {
       if (error instanceof LinkFetchError) return c.json({ error: error.message }, 502);
@@ -45,7 +44,7 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.delete("/:id", async (c) => {
     const result = positiveInteger.safeParse(c.req.param("id"));
     if (!result.success) return c.json({ error: "Invalid link ID" }, 400);
-    const deleted = await createLinksService(c.env.DB, fetchPage).delete(result.data);
+    const deleted = await createLinksService(c.env.DB, c.get("userId"), fetchPage).delete(result.data);
     if (!deleted) return c.json({ error: "Link not found" }, 404);
     return c.body(null, 204);
   });
