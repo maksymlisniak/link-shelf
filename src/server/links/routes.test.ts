@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { useTestDatabase } from "../../../test/database";
 import { createLinksRoutes } from "./routes";
@@ -18,6 +18,17 @@ const addLink = (url: string) => request("/api/links", {
 });
 
 describe("links endpoints", () => {
+  it("logs a safe reason for a failed page fetch", async () => {
+    const log = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const testApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "private-user"); await next(); }).route("/api/links", createLinksRoutes(async () => new Response(null, { status: 404 })));
+      const response = await testApp.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com/private?token=secret" }) }, { DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
+      expect(response.status).toBe(502);
+      expect(log).toHaveBeenCalledWith({ event: "link_save_failed", reason: "page_not_found" });
+      expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("private-user");
+    } finally { log.mockRestore(); }
+  });
   it("limits save attempts per authenticated user before fetching", async () => {
     const counts = new Map<string, number>();
     let fetches = 0;

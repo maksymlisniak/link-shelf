@@ -56,7 +56,10 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.post("/", async (c) => {
     let allowed: boolean;
     try { ({ success: allowed } = await c.env.LINK_SAVE_LIMITER.limit({ key: c.get("userId") })); }
-    catch { return c.json({ error: "Unable to check the save limit. Please try again later." }, 503); }
+    catch {
+      console.error({ event: "link_save_failed", reason: "rate_limit_unavailable" });
+      return c.json({ error: "Unable to check the save limit. Please try again later." }, 503);
+    }
     if (!allowed) return c.json({ error: "Too many link saves. Please try again later." }, 429);
     let body: unknown;
     try { body = await readJsonBody(c.req.raw); } catch (error) {
@@ -69,8 +72,14 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
       const saved = await createLinksService(c.env.DB, c.get("userId"), fetchPage).save(result.data.url);
       return c.json(saved, 201);
     } catch (error) {
-      if (error instanceof InvalidPublicUrlError) return c.json({ error: error.message }, 400);
-      if (error instanceof LinkFetchError) return c.json({ error: error.message }, 502);
+      if (error instanceof InvalidPublicUrlError) {
+        console.warn({ event: "link_save_rejected", reason: "invalid_public_url" });
+        return c.json({ error: error.message }, 400);
+      }
+      if (error instanceof LinkFetchError) {
+        console.warn({ event: "link_save_failed", reason: error.reason });
+        return c.json({ error: error.message }, 502);
+      }
       throw error;
     }
   });
