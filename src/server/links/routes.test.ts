@@ -17,6 +17,26 @@ const addLink = (url: string) => request("/api/links", {
 });
 
 describe("links endpoints", () => {
+  it("enforces URL and streamed body size limits", async () => {
+    const base = "https://example.com/";
+    expect((await addLink(base + "a".repeat(2048 - base.length))).status).toBe(201);
+    expect((await addLink(base + "a".repeat(2049 - base.length))).status).toBe(400);
+
+    const json = JSON.stringify({ url: base });
+    const atLimit = json + " ".repeat(8192 - json.length);
+    expect((await request("/api/links", { method: "POST", body: atLimit })).status).toBe(201);
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({ start(controller) {
+      controller.enqueue(encoder.encode(atLimit.slice(0, 4000)));
+      controller.enqueue(encoder.encode(atLimit.slice(4000) + " "));
+      controller.close();
+    } });
+    const response = await request("/api/links", { method: "POST", body: stream, headers: { "content-length": "1" } });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "Request body must not exceed 8 KB" });
+    const list = await (await request("/api/links")).json() as { items: unknown[] };
+    expect(list.items).toHaveLength(2);
+  });
   it("creates a link, paginates results, and deletes a link", async () => {
     const first = await addLink("https://example.com/one");
     const second = await addLink("https://example.com/two");

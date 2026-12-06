@@ -4,6 +4,31 @@ import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
 
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
+const MAX_BODY_BYTES = 8 * 1024;
+const MAX_URL_LENGTH = 2048;
+
+class BodyTooLargeError extends Error {}
+
+async function readJsonBody(request: Request): Promise<unknown> {
+  if (!request.body) throw new Error("Missing body");
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_BODY_BYTES) throw new BodyTooLargeError();
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  }
+}
 
 const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number)
   .pipe(z.number().int().max(Number.MAX_SAFE_INTEGER));
@@ -12,7 +37,7 @@ const pagination = z.object({
   limit: positiveInteger.pipe(z.number().max(100)).optional().default(20),
 });
 const createLink = z.object({
-  url: z.url().refine((value) => {
+  url: z.url().max(MAX_URL_LENGTH).refine((value) => {
     const url = new URL(value);
     return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password;
   }, "Expected an HTTP or HTTPS URL without credentials"),
@@ -29,9 +54,12 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
 
   routes.post("/", async (c) => {
     let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON body" }, 400); }
+    try { body = await readJsonBody(c.req.raw); } catch (error) {
+      if (error instanceof BodyTooLargeError) return c.json({ error: "Request body must not exceed 8 KB" }, 413);
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
     const result = createLink.safeParse(body);
-    if (!result.success) return c.json({ error: "Invalid link URL" }, 400);
+    if (!result.success) return c.json({ error: "Invalid link URL (maximum 2048 characters)" }, 400);
     try {
       const saved = await createLinksService(c.env.DB, c.get("userId"), fetchPage).save(result.data.url);
       return c.json(saved, 201);
