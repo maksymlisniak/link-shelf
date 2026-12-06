@@ -85,7 +85,22 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
     <>
       <Hero onAdd={() => { setFormError(""); addDialog.current?.showModal(); urlInput.current?.focus(); }} />
       <section className="min-h-72 p-5" aria-label="Saved links">
-        {loading ? <p role="status">Loading links…</p> : listError ? (
+        {loading ? (
+          <div role="status" aria-label="Loading links" className="flex w-full gap-4 overflow-hidden p-1">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} aria-hidden="true" className="card w-80 shrink-0 overflow-hidden bg-base-100 shadow-sm">
+                <div className="skeleton h-44 w-full rounded-none" />
+                <div className="card-body gap-3">
+                  <div className="skeleton h-4 w-28" />
+                  <div className="skeleton h-6 w-48" />
+                  <div className="skeleton h-4 w-full" />
+                  <div className="skeleton h-4 w-3/4" />
+                  <div className="flex justify-end gap-2 mt-4"><div className="skeleton h-8 w-20" /><div className="skeleton h-8 w-20" /></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : listError ? (
           <div role="alert"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>
         ) : items.length === 0 ? <p>No links saved yet.</p> : (
           <LinkCarousel items={items} onDelete={(item) => { setSelected(item); setFormError(""); deleteDialog.current?.showModal(); }} />
