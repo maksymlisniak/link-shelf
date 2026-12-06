@@ -6,6 +6,8 @@ const dom = useTestDom();
 let LinkShelf: typeof import("./LinkShelf").default;
 let originalFetch: typeof fetch;
 
+const getToken = async () => "test-session-token";
+
 const card = (id: number): LinkCard => ({
   id, url: `https://example.com/${id}`, title: `Link ${id}`,
   host: "example.com", description: "Description", image: null,
@@ -14,7 +16,7 @@ let links: LinkCard[];
 let failList: boolean;
 let failDelete: boolean;
 let failSave: boolean;
-let requests: { url: string; method: string; body?: string }[];
+let requests: { url: string; method: string; body?: string; authorization: string | null }[];
 
 beforeAll(async () => {
   LinkShelf = (await import("./LinkShelf")).default;
@@ -30,7 +32,7 @@ beforeEach(() => {
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method || "GET";
-    requests.push({ url, method, body: init?.body as string | undefined });
+    requests.push({ url, method, body: init?.body as string | undefined, authorization: new Headers(init?.headers).get("Authorization") });
     if (method === "POST") {
       if (failSave) return Response.json({ error: "Save failed" }, { status: 502 });
       const body = JSON.parse(String(init?.body)) as { url: string };
@@ -56,7 +58,7 @@ afterEach(() => {
 describe("LinkShelf", () => {
   it("shares the saved URL with the system share menu", async () => {
     links = [card(1)];
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     const original = Object.getOwnPropertyDescriptor(navigator, "share");
     const share = mock(async () => {});
@@ -72,7 +74,7 @@ describe("LinkShelf", () => {
 
   it("copies the link when the system share menu is unavailable", async () => {
     links = [card(1)];
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     const originalShare = Object.getOwnPropertyDescriptor(navigator, "share");
     const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -93,7 +95,7 @@ describe("LinkShelf", () => {
 
   it("shows a placeholder when an image is missing or fails to load", async () => {
     links = [card(1), { ...card(2), image: "https://example.com/image.png" }];
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const image = await ui.findByRole("img", { name: "Link 2" });
     const figures = ui.container.querySelectorAll("figure");
     expect(figures[0].querySelector("svg")).toBeTruthy();
@@ -104,7 +106,7 @@ describe("LinkShelf", () => {
 
   it("shows an empty shelf and retries a failed list request", async () => {
     failList = true;
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     expect((await ui.findByRole("alert")).textContent).toContain("Could not load");
     failList = false;
@@ -113,7 +115,7 @@ describe("LinkShelf", () => {
   });
 
   it("opens the form, saves a link, and refreshes the list", async () => {
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     await ui.findByText("No links saved yet.");
     await user.click(ui.getByRole("button", { name: "Save a new link" }));
@@ -123,11 +125,12 @@ describe("LinkShelf", () => {
     await user.click(dom.within(dialog).getByRole("button", { name: "Save link" }));
     expect(await ui.findByRole("link", { name: "New link" })).toBeTruthy();
     expect(requests.find((request) => request.method === "POST")?.body).toBe(JSON.stringify({ url: "https://example.com/new" }));
+    expect(requests.filter((request) => request.url.startsWith("/api/links")).every((request) => request.authorization === "Bearer test-session-token")).toBe(true);
   });
 
   it("keeps the form open when saving fails", async () => {
     failSave = true;
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     await ui.findByText("No links saved yet.");
     await user.click(ui.getByRole("button", { name: "Save a new link" }));
@@ -140,7 +143,7 @@ describe("LinkShelf", () => {
 
   it("supports cancellation, reports deletion errors, and deletes after confirmation", async () => {
     links = [card(1)];
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     await user.click(await ui.findByRole("button", { name: "Delete Link 1" }));
     let dialog = ui.getByRole("dialog", { name: "Delete link?" });
@@ -158,7 +161,7 @@ describe("LinkShelf", () => {
 
   it("returns to the previous page after deleting the last card", async () => {
     links = Array.from({ length: 21 }, (_, index) => card(index + 1));
-    const ui = dom.render(<LinkShelf />);
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     await user.click(await ui.findByRole("button", { name: "Next" }));
     await user.click(await ui.findByRole("button", { name: "Delete Link 21" }));

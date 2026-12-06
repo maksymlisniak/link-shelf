@@ -22,6 +22,8 @@
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
+    "@clerk/backend": "^3.36.2",
+    "@clerk/hono": "^1.0.2",
     "@clerk/react": "^6.20.1",
     "@cloudflare/workers-types": "^5.20261203.1",
     "@tailwindcss/vite": "^4.3.5",

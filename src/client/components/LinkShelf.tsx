@@ -4,8 +4,12 @@ import LinkCarousel, { type LinkCard } from "./LinkCarousel";
 
 type LinkPage = { items: LinkCard[]; hasMore: boolean };
 
-async function apiRequest(url: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(url, init);
+async function apiRequest(getToken: () => Promise<string | null>, url: string, init?: RequestInit): Promise<Response> {
+  const token = await getToken();
+  if (!token) throw new Error("Please sign in again.");
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(url, { ...init, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: string } | null;
     throw new Error(body?.error || `Request failed (${response.status})`);
@@ -13,7 +17,7 @@ async function apiRequest(url: string, init?: RequestInit): Promise<Response> {
   return response;
 }
 
-const LinkShelf = () => {
+const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => {
   const addDialog = useRef<HTMLDialogElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
@@ -32,7 +36,7 @@ const LinkShelf = () => {
     const controller = new AbortController();
     setLoading(true);
     setListError("");
-    apiRequest(`/api/links?page=${page}&limit=20`, { signal: controller.signal })
+    apiRequest(getToken, `/api/links?page=${page}&limit=20`, { signal: controller.signal })
       .then((response) => response.json() as Promise<LinkPage>)
       .then((data) => { setItems(data.items); setHasMore(data.hasMore); })
       .catch((error: unknown) => {
@@ -40,7 +44,7 @@ const LinkShelf = () => {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [page, refresh]);
+  }, [page, refresh, getToken]);
 
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -48,7 +52,7 @@ const LinkShelf = () => {
     setBusy(true);
     setFormError("");
     try {
-      await apiRequest("/api/links", {
+      await apiRequest(getToken, "/api/links", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url }),
@@ -67,7 +71,7 @@ const LinkShelf = () => {
     setBusy(true);
     setFormError("");
     try {
-      await apiRequest(`/api/links/${selected.id}`, { method: "DELETE" });
+      await apiRequest(getToken, `/api/links/${selected.id}`, { method: "DELETE" });
       deleteDialog.current?.close();
       setSelected(null);
       if (items.length === 1 && page > 1) setPage(page - 1);

@@ -1,7 +1,12 @@
-import { ClerkProvider, Show, SignInButton, UserButton } from "@clerk/react";
+import { ClerkProvider, Show, SignInButton, UserButton, useAuth } from "@clerk/react";
 import LinkShelf from "./LinkShelf";
 
 const publishableKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
+
+const AuthenticatedShelf = () => {
+  const { getToken } = useAuth();
+  return <LinkShelf getToken={getToken} />;
+};
 
 const App = () => {
   if (!publishableKey) {
@@ -16,7 +21,8 @@ const App = () => {
         </Show>
         <Show when="signed-in"><UserButton /></Show>
       </header>
-      <LinkShelf />
+      <Show when="signed-in"><AuthenticatedShelf /></Show>
+      <Show when="signed-out"><p className="p-5">Sign in to view your links.</p></Show>
     </ClerkProvider>
   );
 };
