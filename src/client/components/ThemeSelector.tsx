@@ -1,32 +1,9 @@
-import { useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 
-type Theme = "system" | "light" | "dark";
-
-function savedTheme(): Theme {
-  try {
-    const saved = localStorage.getItem("link-shelf-theme");
-    return saved === "light" || saved === "dark" ? saved : "system";
-  } catch {
-    return "system";
-  }
-}
+import { useTheme } from "./useTheme";
 
 const ThemeSelector = () => {
-  const [theme, setTheme] = useState<Theme>(savedTheme);
-
-  const changeTheme = (value: Theme) => {
-    setTheme(value);
-    if (value === "system") delete document.documentElement.dataset.theme;
-    else
-      document.documentElement.dataset.theme =
-        value === "light" ? "bumblebee" : "dark";
-    try {
-      localStorage.setItem("link-shelf-theme", value);
-    } catch {
-      /* The theme still applies for this visit. */
-    }
-  };
+  const { theme, changeTheme } = useTheme();
 
   return (
     <div

@@ -3,7 +3,8 @@ import LinkShelf from "./LinkShelf";
 import Welcome from "./Welcome";
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Monitor, Moon, Sun } from "lucide-react";
+import { useTheme } from "./useTheme";
 import ExportData from "./ExportData";
 
 const publishableKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -14,7 +15,8 @@ const AuthenticatedShelf = () => {
 };
 
 const AuthContent = () => {
-  const { isLoaded, getToken } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { theme, changeTheme } = useTheme();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (isLoaded) return;
@@ -23,7 +25,10 @@ const AuthContent = () => {
   }, [isLoaded]);
   useEffect(() => {
     if (isLoaded) document.getElementById("user-menu-placeholder")?.remove();
-  }, [isLoaded]);
+    const standaloneTheme = document.getElementById("standalone-theme");
+    if (standaloneTheme) standaloneTheme.hidden = !isLoaded || Boolean(isSignedIn);
+    return () => { if (standaloneTheme) standaloneTheme.hidden = true; };
+  }, [isLoaded, isSignedIn]);
   if (!isLoaded)
     return (
       <div role="status" aria-label="Loading LinkShelf">
@@ -50,7 +55,27 @@ const AuthContent = () => {
       {document.getElementById("user-menu") &&
         createPortal(
           <Show when="signed-in">
-            <UserButton>
+            <UserButton
+              appearance={{
+                elements: {
+                  userButtonPopoverCard: "shelf-account-card",
+                  userButtonPopoverMain: "shelf-account-main",
+                  userButtonPopoverActions: "shelf-account-actions",
+                  userButtonPopoverActionButton: "shelf-account-action",
+                  userButtonPopoverActionButtonIcon: "shelf-account-icon",
+                  userButtonPopoverFooter: "shelf-account-footer",
+                  userPreview: "shelf-account-user",
+                  userPreviewMainIdentifier: "shelf-account-name",
+                  userPreviewSecondaryIdentifier: "shelf-account-email",
+                  userButtonTrigger: "shelf-account-trigger",
+                },
+              }}
+            >
+              <UserButton.MenuItems>
+                <UserButton.Action label={`Light theme${theme === "light" ? " ✓" : ""}`} labelIcon={<Sun size={18} />} onClick={() => changeTheme("light")} />
+                <UserButton.Action label={`Dark theme${theme === "dark" ? " ✓" : ""}`} labelIcon={<Moon size={18} />} onClick={() => changeTheme("dark")} />
+                <UserButton.Action label={`System theme${theme === "system" ? " ✓" : ""}`} labelIcon={<Monitor size={18} />} onClick={() => changeTheme("system")} />
+              </UserButton.MenuItems>
               <UserButton.UserProfilePage
                 label="Export data"
                 url="export-data"

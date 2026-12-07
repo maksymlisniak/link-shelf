@@ -48,8 +48,82 @@ body {
   font-size: 14px;
 }
 .app-header {
-  height: 64px;
-  border-bottom: 1px solid var(--color-base-300);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 18%, transparent);
+}
+.app-header-inner {
+  max-width: 1280px;
+  min-height: 72px;
+  margin: 0 auto;
+  padding: 12px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.app-header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+}
+.app-header-brand:focus-visible, .site-footer a:focus-visible {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 4px;
+}
+/* Clerk renders the account popover outside the header, so these styles are global. */
+.shelf-account-trigger {
+  border-radius: 50%;
+}
+.shelf-account-trigger:focus-visible {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 3px;
+}
+.shelf-account-card {
+  width: min(300px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  overflow: hidden;
+  border: 1px solid var(--color-base-300);
+  border-radius: 16px !important;
+  background: var(--color-base-100);
+  box-shadow: 0 16px 42px rgb(0 0 0 / 0.16);
+}
+.shelf-account-main {
+  padding: 8px !important;
+}
+.shelf-account-user {
+  padding: 12px 10px 15px !important;
+  min-width: 0;
+}
+.shelf-account-name { color: var(--color-base-content); font-weight: 700; }
+.shelf-account-email { color: color-mix(in srgb, var(--color-base-content) 65%, transparent); }
+.shelf-account-actions {
+  border-top: 1px solid var(--color-base-300);
+  padding-top: 6px;
+}
+.shelf-account-action {
+  min-height: 42px;
+  padding: 10px !important;
+  border: 0 !important;
+  border-radius: 9px;
+  color: var(--color-base-content);
+  font-size: 13px;
+  font-weight: 600;
+}
+.shelf-account-action:hover, .shelf-account-action:focus-visible {
+  background: var(--color-base-200);
+}
+.shelf-account-action:focus-visible {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: -2px;
+}
+.shelf-account-icon { color: color-mix(in srgb, var(--color-base-content) 72%, transparent); }
+.shelf-account-footer {
+  background: var(--color-base-200);
+  border-top: 1px solid var(--color-base-300);
 }
 .library {
   max-width: 1440px;
@@ -224,13 +298,18 @@ body {
   .link-insight-dialog section { margin-top: 18px; }
 }
 
-.site-footer { border-top: 1px solid var(--color-base-300); background: var(--color-base-200); color: var(--color-base-content); padding: 16px 20px; }
-.site-footer-inner { max-width: 1280px; margin: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 18px 32px; }
-.site-footer-brand { font-size: 13px; font-weight: 650; }
-.site-footer-credit { margin-top: 4px; font-size: 12px; color: color-mix(in srgb, var(--color-base-content) 65%, transparent); }
-.site-footer-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; margin-left: auto; font-size: 13px; }
+.site-footer { border-top: 1px solid color-mix(in srgb, var(--color-base-content) 18%, transparent); background: var(--color-base-200); color: var(--color-base-content); }
+.site-footer-inner { max-width: 1280px; margin: auto; padding: 40px 32px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 32px; }
+.site-footer-brand { display: inline-block; font-size: 21px; line-height: 1.2; font-weight: 800; letter-spacing: -0.035em; text-decoration: none; }
+.site-footer-description { margin-top: 8px; font-size: 14px; color: color-mix(in srgb, var(--color-base-content) 75%, transparent); }
+.site-footer-credit { margin-top: 16px; font-size: 12px; color: color-mix(in srgb, var(--color-base-content) 65%, transparent); }
+.site-footer-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; font-size: 14px; font-weight: 600; }
 .site-footer-nav a, .info-back { text-decoration: none; color: inherit; }
-.site-footer-nav a:hover, .info-back:hover { text-decoration: underline; text-underline-offset: 3px; }
+.site-footer-nav a:hover, .info-back:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 639px) {
+  .app-header-inner { padding-inline: 20px; }
+  .site-footer-inner { padding: 40px 20px; flex-direction: column; align-items: flex-start; }
+}
 .info-page { width: 100%; max-width: 760px; margin: 0 auto; padding: 64px 24px 96px; }
 .info-back { font-size: 13px; color: color-mix(in srgb, var(--color-base-content) 65%, transparent); }
 .info-page h1 { margin-top: 32px; font-size: 32px; font-weight: 650; letter-spacing: -.025em; }
