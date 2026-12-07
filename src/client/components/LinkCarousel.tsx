@@ -9,6 +9,11 @@ export type LinkCard = {
   image: string | null;
   createdAt: string;
   scrapeStatus?: string;
+  enrichmentStatus?: string | null;
+  aiSummary?: string | null;
+  aiKeyPoints?: string[] | null;
+  readingMinutes?: number | null;
+  tags?: string[];
 };
 
 type LinkCarouselProps = {

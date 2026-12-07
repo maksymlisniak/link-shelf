@@ -12,6 +12,7 @@ import {
   recoverPendingScrapes,
   type ScrapeJob,
 } from "./scraping/service";
+import { processEnrichment, recoverPendingEnrichments, type EnrichmentJob } from "./enrichment/service";
 import type { MessageBatch } from "@cloudflare/workers-types";
 // import { protectStaging } from "./middleware/auth";
 const app = new Hono<AppEnv>();
@@ -31,14 +32,20 @@ export default {
     try {
       await recoverPendingScrapes(env);
     } finally {
-      await cleanupScrapeObjects(env);
+      try { await cleanupScrapeObjects(env); } finally { await recoverPendingEnrichments(env); }
     }
   },
-  async queue(batch: MessageBatch<ScrapeJob>, env: AppEnv["Bindings"]) {
+  async queue(batch: MessageBatch<ScrapeJob | EnrichmentJob>, env: AppEnv["Bindings"]) {
     for (const message of batch.messages) {
       try {
-        await processScrape(message.body, env);
-        message.ack();
+        if ("kind" in message.body && message.body.kind === "enrichment") {
+          const delay = await processEnrichment(message.body, env);
+          if (delay) message.retry({ delaySeconds: delay });
+          else message.ack();
+        } else {
+          await processScrape(message.body as ScrapeJob, env);
+          message.ack();
+        }
       } catch {
         // If D1 could not persist the outcome, let Queues redeliver the message.
         console.error({ event: "scrape_state_update_failed" });

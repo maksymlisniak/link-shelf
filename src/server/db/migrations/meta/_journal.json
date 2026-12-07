@@ -71,6 +71,20 @@
       "when": 1796603499075,
       "tag": "0009_high_psynapse",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796637881475,
+      "tag": "0010_heavy_romulus",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796639116658,
+      "tag": "0011_tricky_iron_patriot",
+      "breakpoints": true
     }
   ]
 }

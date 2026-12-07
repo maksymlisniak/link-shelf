@@ -3,11 +3,13 @@
   "name": "link-shelf",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-05",
+  "ai": { "binding": "AI" },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
   },
   "vars": {
+    "AI_DAILY_REQUEST_LIMIT": "50",
     "FIRECRAWL_MAX_CONCURRENCY": "2",
     "FIRECRAWL_REQUESTS_PER_MINUTE": "10",
   },
@@ -18,8 +20,10 @@
   "queues": {
     "producers": [
       { "binding": "SCRAPE_QUEUE", "queue": "link-shelf-scrape-dev" },
+      { "binding": "ENRICH_QUEUE", "queue": "link-shelf-enrich-dev" },
     ],
     "consumers": [
+      { "queue": "link-shelf-enrich-dev", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "link-shelf-enrich-dev-dlq" },
       {
         "queue": "link-shelf-scrape-dev",
         "max_retries": 3,
@@ -44,6 +48,7 @@
   ],
   "env": {
     "production": {
+      "ai": { "binding": "AI" },
       "r2_buckets": [
         {
           "binding": "SCRAPE_CONTENT",
@@ -53,12 +58,14 @@
       "triggers": { "crons": ["*/5 * * * *"] },
       "queues": {
         "producers": [
+          { "binding": "ENRICH_QUEUE", "queue": "link-shelf-enrich-production" },
           {
             "binding": "SCRAPE_QUEUE",
             "queue": "link-shelf-scrape-production",
           },
         ],
         "consumers": [
+          { "queue": "link-shelf-enrich-production", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "link-shelf-enrich-production-dlq" },
           {
             "queue": "link-shelf-scrape-production",
             "max_retries": 3,
@@ -79,6 +86,7 @@
       },
       "upload_source_maps": true,
       "vars": {
+        "AI_DAILY_REQUEST_LIMIT": "5",
         "ENVIRONMENT": "production",
         "FIRECRAWL_MAX_CONCURRENCY": "2",
         "FIRECRAWL_REQUESTS_PER_MINUTE": "10",

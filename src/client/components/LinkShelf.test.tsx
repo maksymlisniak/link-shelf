@@ -95,6 +95,19 @@ afterEach(() => {
 });
 
 describe("LinkShelf", () => {
+  it("shows compact AI insights and opens the full summary", async () => {
+    links = [{ ...card(1), aiSummary: "A useful summary", aiKeyPoints: ["First point"], readingMinutes: 3, tags: ["one", "two", "three"] }];
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    const user = dom.userEvent.setup();
+    expect((await ui.findAllByText("A useful summary")).length).toBeGreaterThan(0);
+    expect(ui.getByText("one · two · +1")).toBeTruthy();
+    await user.click(ui.getByRole("button", { name: "View AI summary for Link 1" }));
+    const dialog = ui.getByRole("dialog", { name: "Link 1" });
+    expect(dom.within(dialog).getByText("First point")).toBeTruthy();
+    expect(dom.within(dialog).getByText("three")).toBeTruthy();
+    await user.click(dom.within(dialog).getByRole("button", { name: "Close summary" }));
+    expect(ui.queryByRole("dialog", { name: "Link 1" })).toBeNull();
+  });
   it("does not cancel a slow poll while a scrape is pending", async () => {
     links = [{ ...card(1), scrapeStatus: "pending" }];
     const previousFetch = globalThis.fetch;

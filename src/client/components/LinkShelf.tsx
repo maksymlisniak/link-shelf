@@ -30,9 +30,10 @@ const LinkShelf = ({
   const [selected, setSelected] = useState<LinkCard | null>(null);
 
   useEffect(() => {
-    if (loading || !items.some((item) => item.scrapeStatus === "pending"))
+    if (loading || !items.some((item) => item.scrapeStatus === "pending" || item.enrichmentStatus === "pending"))
       return;
-    const timer = setTimeout(() => setRefresh((value) => value + 1), 5000);
+    const delay = items.some((item) => item.scrapeStatus === "pending") ? 5000 : 60000;
+    const timer = setTimeout(() => setRefresh((value) => value + 1), delay);
     return () => clearTimeout(timer);
   }, [items, loading]);
 

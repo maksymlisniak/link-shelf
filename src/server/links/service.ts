@@ -1,8 +1,8 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
-import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
-import { links, linkScrapes } from "../db/schema";
+import { links, linkScrapes, linkEnrichments, linkTags, tags } from "../db/schema";
 import { parsePublicUrl } from "./public-url";
 
 const MAX_HTML_BYTES = 1024 * 1024;
@@ -242,9 +242,14 @@ export function createLinksService(
           ...getTableColumns(links),
           scrapeStatus: linkScrapes.scrapeStatus,
           scrapedAt: linkScrapes.scrapedAt,
+          aiSummary: linkEnrichments.summary,
+          aiKeyPoints: linkEnrichments.keyPoints,
+          readingMinutes: linkEnrichments.readingMinutes,
+          enrichmentStatus: linkEnrichments.status,
         })
         .from(links)
         .leftJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
+        .leftJoin(linkEnrichments, eq(linkEnrichments.linkId, links.id))
         .where(
           and(
             eq(links.userId, userId),
@@ -260,8 +265,12 @@ export function createLinksService(
         .orderBy(desc(links.createdAt), desc(links.id))
         .limit(limit + 1)
         .offset((page - 1) * limit);
+      const visibleRows = rows.slice(0, limit);
+      const userTags = visibleRows.length
+        ? await getDb(database).select({ linkId: linkTags.linkId, name: tags.name }).from(linkTags).innerJoin(tags, eq(tags.id, linkTags.tagId)).where(and(eq(tags.userId, userId), inArray(linkTags.linkId, visibleRows.map((row) => row.id))))
+        : [];
       return {
-        items: rows.slice(0, limit),
+        items: visibleRows.map((row) => ({ ...row, enrichmentStatus: row.enrichmentStatus ?? (row.scrapeStatus === "complete" ? "pending" : null), tags: userTags.filter((tag) => tag.linkId === row.id).map((tag) => tag.name) })),
         page,
         limit,
         hasMore: rows.length > limit,

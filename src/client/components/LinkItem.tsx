@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, Share2, Trash2 } from "lucide-react";
+import LinkInsights from "./LinkInsights";
 
 type LinkItemProps = {
   title: string;
@@ -9,6 +10,10 @@ type LinkItemProps = {
   image: string | null;
   createdAt: string;
   scrapeStatus?: string;
+  aiSummary?: string | null;
+  aiKeyPoints?: string[] | null;
+  readingMinutes?: number | null;
+  tags?: string[];
   onDelete: () => void;
   lazy?: boolean;
 };
@@ -21,6 +26,7 @@ const LinkItem = ({
   image,
   createdAt,
   scrapeStatus,
+  aiSummary, aiKeyPoints, readingMinutes, tags,
   onDelete,
   lazy = false,
 }: LinkItemProps) => {
@@ -103,7 +109,7 @@ const LinkItem = ({
               {title}
             </a>
           </h2>
-          {description && <p>{description}</p>}
+          {description && !aiSummary && <p className="link-card-description">{description}</p>}
           {validDate && (
             <p className="text-xs text-base-content/60">
               Saved{" "}
@@ -122,7 +128,10 @@ const LinkItem = ({
               Could not prepare page content.
             </p>
           )}
-          {shareMessage && (
+          {aiSummary && (
+            <LinkInsights title={title} description={description} summary={aiSummary} keyPoints={aiKeyPoints} readingMinutes={readingMinutes} tags={tags} />
+          )}
+                  {shareMessage && (
             <p role="status" className="text-sm">
               {shareMessage}
             </p>

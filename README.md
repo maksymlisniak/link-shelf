@@ -30,6 +30,10 @@ bun run --bun astro dev stop
 
 Saved links are queued for Firecrawl to extract page metadata and Markdown. Metadata and scraping status are stored in D1; Markdown is stored in a private R2 bucket. Temporary failures are retried automatically with increasing delays, and a scheduled task recovers pending jobs and cleans up unused R2 objects. The D1-backed limiter defaults to 2 concurrent Firecrawl requests and 10 requests per minute; configure `FIRECRAWL_MAX_CONCURRENCY` and `FIRECRAWL_REQUESTS_PER_MINUTE` in `wrangler.jsonc`. These limits apply per D1 database, so other environments or applications sharing the same Firecrawl team must be budgeted separately.
 
+After scraping, a separate enrichment queue triggers Workers AI to generate a summary, key points and tags, reusing the user's existing tags where appropriate. D1 tracks pending work; scheduled recovery requeues missed jobs and jobs deferred until the next UTC day. Transient errors are retried up to five times. Each request includes at most 12,000 characters of Markdown. `AI_DAILY_REQUEST_LIMIT` in `wrangler.jsonc` limits attempts per UTC day per D1 database (default 5). Workers AI usage is shared across the Cloudflare account; this application-level request limit does not guarantee that the account stays within the free allowance.
+
+Wrangler does not run cron schedules automatically during local development. To recover deferred jobs locally, open `/cdn-cgi/local/explorer` on the Worker and invoke its Cron Trigger after the job becomes eligible.
+
 ## API
 
 | Method | Path | Purpose |

@@ -99,6 +99,8 @@ body {
   min-width: 0;
 }
 .link-card {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--color-base-300);
   border-radius: 6px;
   overflow: hidden;
@@ -106,6 +108,7 @@ body {
   background: var(--color-base-100);
 }
 .link-preview {
+  flex-shrink: 0;
   aspect-ratio: 16 / 9;
   background: var(--color-base-200);
   display: flex;
@@ -115,6 +118,7 @@ body {
 }
 .link-card-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   padding: 15px;
@@ -153,3 +157,29 @@ body {
 .welcome-content h1 { font-size: clamp(26px, 4vw, 36px); line-height: 1.15; font-weight: 650; letter-spacing: -.025em; }
 .welcome-content > p:not(.library-path) { margin: 18px 0 24px; line-height: 1.65; color: color-mix(in srgb, var(--color-base-content) 70%, transparent); }
 .welcome-content .welcome-note { font-size: 12px; }
+
+.link-card-description,
+.link-card-title,
+.link-insight-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.link-insight-preview { display: grid; gap: 6px; min-width: 0; }
+.link-insight-label { color: color-mix(in oklab, var(--color-base-content) 58%, transparent); font-size: 11px; font-weight: 650; letter-spacing: .02em; }
+.link-insight-excerpt { font-size: 13px; line-height: 1.5; color: color-mix(in oklab, var(--color-base-content) 78%, transparent); }
+.link-insight-tags { font-size: 12px; color: color-mix(in oklab, var(--color-base-content) 55%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-insight-open { justify-self: start; font-size: 12px; font-weight: 600; color: var(--color-base-content); text-decoration: underline; text-decoration-color: var(--color-base-300); text-underline-offset: 3px; cursor: pointer; }
+.link-insight-open:hover { text-decoration-color: currentColor; }
+.link-insight-open:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.link-insight-dialog { max-width: 36rem; max-height: min(80vh, 48rem); overflow-y: auto; overflow-wrap: anywhere; }
+.link-insight-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.link-insight-dialog-header h2 { font-size: 18px; font-weight: 650; line-height: 1.4; margin-top: 5px; }
+.link-insight-dialog section { margin-top: 24px; font-size: 14px; line-height: 1.65; }
+.link-insight-dialog section h3 { font-size: 12px; font-weight: 650; color: color-mix(in oklab, var(--color-base-content) 60%, transparent); margin-bottom: 8px; }
+.link-insight-dialog ul { list-style: disc; padding-left: 20px; }
+.link-insight-dialog li + li { margin-top: 6px; }
+.link-insight-tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.link-insight-tag-list span { border: 1px solid var(--color-base-300); border-radius: 4px; padding: 2px 8px; font-size: 12px; }
