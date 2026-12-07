@@ -4,7 +4,11 @@ import ServerStatus from "./ServerStatus";
 <footer class="site-footer">
   <div class="site-footer-inner">
     <div><p class="site-footer-brand">LinkShelf</p><p class="site-footer-credit">© {new Date().getFullYear()}</p></div>
-    <nav aria-label="Footer navigation" class="site-footer-nav"><a href="/about">About</a><a href="/privacy">Privacy</a></nav>
+    <nav aria-label="Footer navigation" class="site-footer-nav">
+      <a href="/about">About</a><a href="/privacy">Privacy</a>
+      <a href="https://github.com/maksymlisniak/link-shelf" aria-label="LinkShelf on GitHub" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://www.linkedin.com/in/maksym-lisniak-491218341" aria-label="Maksym Lisniak on LinkedIn" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    </nav>
     <div class="site-footer-status"><ServerStatus client:load /></div>
   </div>
 </footer>
