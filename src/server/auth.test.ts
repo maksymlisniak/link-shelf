@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import app from "./index";
+import { app } from "./index";
 
 describe("links authentication", () => {
   it("rejects unauthenticated requests on every links endpoint", async () => {

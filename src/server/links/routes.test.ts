@@ -4,15 +4,16 @@ import { useTestDatabase } from "../../../test/database";
 import { createLinksRoutes } from "./routes";
 import type { AppEnv } from "../middlewares/auth";
 import { getDb } from "../db/db";
-import { links } from "../db/schema";
+import { links, linkScrapes, scrapeCleanup } from "../db/schema";
 
 const testDb = useTestDatabase();
 const fetchPage = async () => new Response('<title>Example</title><meta name="description" content="A link">', {
   headers: { "content-type": "text/html" },
 });
 const app = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "user_test"); await next(); }).route("/api/links", createLinksRoutes(fetchPage));
+const bindings = { SCRAPE_QUEUE: { send: async () => {} }, SCRAPE_CONTENT: { delete: async () => {} } };
 const allowSaves = { limit: async () => ({ success: true }) };
-const request = (path: string, init?: RequestInit) => app.request(path, init, { DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
+const request = (path: string, init?: RequestInit) => app.request(path, init, { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
 const addLink = (url: string) => request("/api/links", {
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -20,6 +21,25 @@ const addLink = (url: string) => request("/api/links", {
 });
 
 describe("links endpoints", () => {
+  it("enqueues a scrape for the newly saved link", async () => {
+    const jobs: { linkId: number; userId: string; key: string }[] = [];
+    const response = await app.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com" }) }, { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: allowSaves, SCRAPE_QUEUE: { send: async (job: typeof jobs[number]) => { jobs.push(job); } } });
+    expect(response.status).toBe(201);
+    const saved = await response.json() as { id: number; scrapeStatus: string; scrapeKey: string };
+    expect(saved.scrapeStatus).toBe("pending");
+    expect(jobs).toEqual([{ linkId: saved.id, userId: "user_test", key: saved.scrapeKey }]);
+  });
+  it("persists R2 cleanup when deleting a completed link", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db.insert(links).values({ userId: "user_test", url: "https://example.com", host: "example.com", title: "Example" }).returning();
+    await db.insert(linkScrapes).values({ linkId: link.id, scrapeStatus: "complete", scrapeContentKey: "scrapes/object" });
+    await db.insert(scrapeCleanup).values({ key: "scrapes/object", notBefore: 9999999999 });
+    expect((await request(`/api/links/${link.id}`, { method: "DELETE" })).status).toBe(204);
+    const cleanup = await db.select().from(scrapeCleanup);
+    expect(cleanup).toHaveLength(1);
+    expect(cleanup[0].key).toBe("scrapes/object");
+    expect(cleanup[0].notBefore).toBeLessThan(9999999999);
+  });
   it("searches title, host and description within the current user's links", async () => {
     await getDb(testDb.database).insert(links).values([
       { userId: "user_test", url: "https://example.com/a", host: "example.com", title: "Astro Guide", description: null },
@@ -63,7 +83,7 @@ describe("links endpoints", () => {
     const log = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const testApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "private-user"); await next(); }).route("/api/links", createLinksRoutes(async () => new Response(null, { status: 404 })));
-      const response = await testApp.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com/private?token=secret" }) }, { DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
+      const response = await testApp.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com/private?token=secret" }) }, { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
       expect(response.status).toBe(502);
       expect(log).toHaveBeenCalledWith({ event: "link_save_failed", reason: "page_not_found" });
       expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
@@ -79,7 +99,7 @@ describe("links endpoints", () => {
       return { success: count <= 10 };
     } };
     const testApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", c.req.header("test-user") ?? "alice"); await next(); }).route("/api/links", createLinksRoutes(async () => { fetches++; return new Response("ok"); }));
-    const save = (user: string) => testApp.request("/api/links", { method: "POST", headers: { "test-user": user }, body: JSON.stringify({ url: "https://example.com" }) }, { DB: testDb.database, LINK_SAVE_LIMITER: limiter });
+    const save = (user: string) => testApp.request("/api/links", { method: "POST", headers: { "test-user": user }, body: JSON.stringify({ url: "https://example.com" }) }, { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: limiter });
     for (let i = 0; i < 10; i++) expect((await save("alice")).status).toBe(201);
     const limited = await save("alice");
     expect(limited.status).toBe(429);
@@ -92,7 +112,7 @@ describe("links endpoints", () => {
   it("fails closed if the rate limiter is unavailable", async () => {
     let fetched = false;
     const testApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "alice"); await next(); }).route("/api/links", createLinksRoutes(async () => { fetched = true; return new Response("ok"); }));
-    const response = await testApp.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com" }) }, { DB: testDb.database, LINK_SAVE_LIMITER: { limit: async () => { throw new Error("unavailable"); } } });
+    const response = await testApp.request("/api/links", { method: "POST", body: JSON.stringify({ url: "https://example.com" }) }, { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: { limit: async () => { throw new Error("unavailable"); } } });
     expect(response.status).toBe(503);
     expect(fetched).toBe(false);
   });
@@ -152,7 +172,7 @@ describe("links endpoints", () => {
     const failureApp = new Hono<AppEnv>().use("*", async (c, next) => { c.set("userId", "user_test"); await next(); }).route("/api/links", createLinksRoutes(async () => new Response("error", { status: 403 })));
     const result = await failureApp.request("/api/links", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: "https://example.com" }),
-    }, { DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
+    }, { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: allowSaves });
     expect(result.status).toBe(201);
     expect(await result.json()).toMatchObject({ title: "example.com", description: null, image: null });
     const list = await (await request("/api/links")).json() as { items: unknown[] };

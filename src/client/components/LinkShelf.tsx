@@ -26,6 +26,12 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   const [selected, setSelected] = useState<LinkCard | null>(null);
 
   useEffect(() => {
+    if (loading || !items.some((item) => item.scrapeStatus === "pending")) return;
+    const timer = setTimeout(() => setRefresh((value) => value + 1), 5000);
+    return () => clearTimeout(timer);
+  }, [items, loading]);
+
+  useEffect(() => {
     if (!loading || !hasLoaded) { setShowUpdating(false); return; }
     const timer = setTimeout(() => setShowUpdating(true), 500);
     return () => clearTimeout(timer);

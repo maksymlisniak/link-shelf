@@ -4,6 +4,9 @@ import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
 import { InvalidPublicUrlError } from "./public-url";
 import { renderBookmarks } from "./bookmarks";
+import { getDb } from "../db/db";
+import { links, linkScrapes, scrapeCleanup } from "../db/schema";
+import { and, eq, sql } from "drizzle-orm";
 
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -79,7 +82,15 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
     const result = createLink.safeParse(body);
     if (!result.success) return c.json({ error: "Invalid link URL (maximum 2048 characters)" }, 400);
     try {
-      const saved = await createLinksService(c.env.DB, c.get("userId"), fetchPage).save(result.data.url);
+      const userId = c.get("userId");
+      const service = createLinksService(c.env.DB, userId, fetchPage);
+      const key = `scrapes/${crypto.randomUUID()}.md`;
+      const saved = await service.save(result.data.url, key);
+      try { await c.env.SCRAPE_QUEUE.send({ linkId: saved.id, userId, key }); }
+      catch {
+        console.error({ event: "scrape_enqueue_failed" });
+        return c.json(saved, 201);
+      }
       return c.json(saved, 201);
     } catch (error) {
       if (error instanceof InvalidPublicUrlError) {
@@ -97,8 +108,14 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.delete("/:id", async (c) => {
     const result = positiveInteger.safeParse(c.req.param("id"));
     if (!result.success) return c.json({ error: "Invalid link ID" }, 400);
-    const deleted = await createLinksService(c.env.DB, c.get("userId"), fetchPage).delete(result.data);
-    if (!deleted) return c.json({ error: "Link not found" }, 404);
+    const db = getDb(c.env.DB);
+    const condition = and(eq(links.id, result.data), eq(links.userId, c.get("userId")));
+    // Persist cleanup and delete atomically, so R2 outages cannot lose the cleanup job.
+    const [, deleted] = await db.batch([
+      db.insert(scrapeCleanup).select(db.select({ key: linkScrapes.scrapeContentKey, notBefore: sql<number>`unixepoch()`.as("not_before") }).from(links).innerJoin(linkScrapes, eq(linkScrapes.linkId, links.id)).where(and(condition, sql`${linkScrapes.scrapeContentKey} IS NOT NULL`))).onConflictDoUpdate({ target: scrapeCleanup.key, set: { notBefore: sql`unixepoch()` } }),
+      db.delete(links).where(condition).returning({ id: links.id }),
+    ]);
+    if (!deleted.length) return c.json({ error: "Link not found" }, 404);
     return c.body(null, 204);
   });
 

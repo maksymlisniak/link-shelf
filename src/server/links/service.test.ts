@@ -13,6 +13,13 @@ const htmlResponse = (html: string) => new Response(html, {
 const fetchResponse = (response: Response) => async () => response;
 
 describe("links service", () => {
+  it("rolls back the link if its scrape state cannot be created", async () => {
+    await testDb.database.prepare("CREATE TRIGGER reject_scrape BEFORE INSERT ON link_scrapes BEGIN SELECT RAISE(ABORT, 'scrape unavailable'); END").run();
+    const service = createLinksService(testDb.database, "user_test", fetchResponse(htmlResponse("<title>Example</title>")));
+    await expect(service.save("https://example.com", "job")).rejects.toThrow();
+    expect(await getDb(testDb.database).select().from(links)).toHaveLength(0);
+  });
+
   it("validates each redirect and uses one timeout for the chain", async () => {
     const calls: string[] = [];
     const signals: (AbortSignal | null | undefined)[] = [];
@@ -95,7 +102,10 @@ describe("links service", () => {
     expect(saved.id).toBeGreaterThan(0);
     expect(saved.createdAt).toBeInstanceOf(Date);
     const stored = await getDb(testDb.database).select().from(links).where(eq(links.id, saved.id)).get();
-    expect(stored).toEqual(saved);
+    const { scrapeStatus, scrapeKey, ...link } = saved;
+    expect(stored).toEqual(link);
+    expect(scrapeStatus).toBe("not_requested");
+    expect(scrapeKey).toBeNull();
   });
 
   it("uses HTML metadata and defaults when optional metadata is missing", async () => {

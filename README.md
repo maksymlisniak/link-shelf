@@ -2,11 +2,13 @@
 
 A small app for saving, browsing, sharing, and deleting links. It fetches page metadata when available and uses the hostname when it cannot read the page.
 
-Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Cloudflare Workers and D1, Drizzle ORM, and Zod.
+Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Cloudflare Workers, D1, Queues and R2, Firecrawl, Drizzle ORM, and Zod.
 
 ## Local development
 
 Requires Bun and Node.js 22.23.4 or newer.
+
+Set `FIRECRAWL_API_KEY` in `.dev.vars` for background page scraping. Local Wrangler uses local D1, Queues and R2; the Firecrawl request itself uses the external service.
 
 ```sh
 bun install
@@ -23,6 +25,10 @@ bun run --bun astro dev status
 bun run --bun astro dev logs
 bun run --bun astro dev stop
 ```
+
+## Background scraping
+
+Saved links are queued for Firecrawl to extract page metadata and Markdown. Metadata and scraping status are stored in D1; Markdown is stored in a private R2 bucket. Temporary failures are retried automatically with increasing delays, and a scheduled task recovers pending jobs and cleans up unused R2 objects. The D1-backed limiter defaults to 2 concurrent Firecrawl requests and 10 requests per minute; configure `FIRECRAWL_MAX_CONCURRENCY` and `FIRECRAWL_REQUESTS_PER_MINUTE` in `wrangler.jsonc`. These limits apply per D1 database, so other environments or applications sharing the same Firecrawl team must be budgeted separately.
 
 ## API
 
@@ -51,3 +57,5 @@ bun run deploy:prod      # build and deploy to production
 ```
 
 Production Worker logs are available in Cloudflare under **Workers & Pages → link-shelf-production → Observability**. Live logs: `bunx wrangler tail --env production`.
+
+Before deploying scraping, create the production R2 bucket and queues named in `wrangler.jsonc`, set `FIRECRAWL_API_KEY` as a Worker secret, and apply the D1 migration. Configure and monitor the dead-letter queue for failed messages.

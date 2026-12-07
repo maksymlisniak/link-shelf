@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { useTestDom } from "../../../test/dom";
+import { act } from "react";
 import type { LinkCard } from "./LinkCarousel";
 
 const dom = useTestDom();
@@ -59,6 +60,31 @@ afterEach(() => {
 });
 
 describe("LinkShelf", () => {
+  it("does not cancel a slow poll while a scrape is pending", async () => {
+    links = [{ ...card(1), scrapeStatus: "pending" }];
+    const previousFetch = globalThis.fetch;
+    let listCalls = 0;
+    let started!: () => void;
+    const pollStarted = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: (response: Response) => void;
+    let pollSignal: AbortSignal | undefined;
+    const response = new Promise<Response>((resolve) => { finish = resolve; });
+    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).startsWith("/api/links?") && ++listCalls === 2) { pollSignal = init?.signal ?? undefined; started(); return response; }
+      return previousFetch(input, init);
+    }) as unknown as typeof fetch;
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    await ui.findByText("Preparing page content…");
+    await act(async () => { await Bun.sleep(5100); });
+    await pollStarted;
+    await act(async () => { await Bun.sleep(5200); });
+    expect(pollSignal?.aborted).toBe(false);
+    expect(listCalls).toBe(2);
+    await act(async () => { finish(Response.json({ items: [{ ...card(1), title: "Ready link", scrapeStatus: "complete" }], hasMore: false })); });
+    await ui.findByText("Ready link");
+    expect(ui.queryByText("Preparing page content…")).toBeNull();
+  }, 16000);
+
   it("keeps existing cards mounted while search results load", async () => {
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => { finish = resolve; });

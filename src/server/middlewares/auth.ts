@@ -1,10 +1,17 @@
 import { clerkMiddleware, getAuth } from "@clerk/hono";
 import type { D1Database } from "@cloudflare/workers-types";
 import { createMiddleware } from "hono/factory";
+import type { ScrapeJob } from "../scraping/service";
+import type { R2Bucket } from "@cloudflare/workers-types";
 
 export type AppEnv = {
   Bindings: {
     DB: D1Database;
+    SCRAPE_QUEUE: { send(job: ScrapeJob): Promise<void> };
+    SCRAPE_CONTENT: R2Bucket;
+    FIRECRAWL_API_KEY: string;
+    FIRECRAWL_MAX_CONCURRENCY?: string;
+    FIRECRAWL_REQUESTS_PER_MINUTE?: string;
     LINK_SAVE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;

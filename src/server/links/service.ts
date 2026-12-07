@@ -1,8 +1,8 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
-import { links } from "../db/schema";
+import { links, linkScrapes } from "../db/schema";
 import { parsePublicUrl } from "./public-url";
 
 const MAX_HTML_BYTES = 1024 * 1024;
@@ -116,7 +116,7 @@ export function createLinksService(
         .from(links).where(eq(links.userId, userId))
         .orderBy(desc(links.createdAt), desc(links.id)).limit(10001);
     },
-    async save(url: string) {
+    async save(url: string, scrapeKey?: string) {
       const requestedUrl = parsePublicUrl(url);
       const { response, finalUrl } = await fetchPublicPage(requestedUrl, fetchPage);
       if (response.status === 404 || response.status === 410) {
@@ -152,23 +152,19 @@ export function createLinksService(
           /* Ignore invalid image URLs. */
         }
       }
-      const [saved] = await getDb(database)
-        .insert(links)
-        .values({
-          userId,
-          url: finalUrl.href,
-          host: finalUrl.host,
-          title: data.title || finalUrl.host,
-          description: data.description,
-          image,
-        })
-        .returning();
-      return saved;
+      const db = getDb(database);
+      // D1 executes a batch on one connection in a single transaction.
+      const [[saved]] = await db.batch([
+        db.insert(links).values({ userId, url: finalUrl.href, host: finalUrl.host, title: data.title || finalUrl.host, description: data.description, image }).returning(),
+        db.insert(linkScrapes).values({ linkId: sql`last_insert_rowid()`, scrapeKey: scrapeKey ?? null, scrapeStatus: scrapeKey ? "pending" : "not_requested" }),
+      ]);
+      return { ...saved, scrapeStatus: scrapeKey ? "pending" : "not_requested", scrapeKey: scrapeKey ?? null };
     },
     async list(page: number, limit: number, search = "") {
       const rows = await getDb(database)
-        .select()
+        .select({ ...getTableColumns(links), scrapeStatus: linkScrapes.scrapeStatus, scrapedAt: linkScrapes.scrapedAt })
         .from(links)
+        .leftJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
         .where(and(eq(links.userId, userId), search ? or(
           sql`instr(lower(${links.title}), lower(${search})) > 0`,
           sql`instr(lower(${links.host}), lower(${search})) > 0`,

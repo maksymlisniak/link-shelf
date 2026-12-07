@@ -8,6 +8,7 @@ type LinkItemProps = {
   description: string | null;
   image: string | null;
   createdAt: string;
+  scrapeStatus?: string;
   onDelete: () => void;
   lazy?: boolean;
 };
@@ -19,6 +20,7 @@ const LinkItem = ({
   description,
   image,
   createdAt,
+  scrapeStatus,
   onDelete,
   lazy = false,
 }: LinkItemProps) => {
@@ -63,6 +65,8 @@ const LinkItem = ({
         <h2 className="card-title"><a className="link link-hover" href={url} target="_blank" rel="noopener noreferrer">{title}</a></h2>
         {description && <p>{description}</p>}
         {validDate && <p className="text-xs text-base-content/60">Saved <time dateTime={date.toISOString()} title={formattedDate}>{friendlyDate}</time></p>}
+        {scrapeStatus === "pending" && <p className="text-xs text-base-content/60">Preparing page content…</p>}
+        {scrapeStatus === "failed" && <p className="text-xs text-error">Could not prepare page content.</p>}
         {shareMessage && <p role="status" className="text-sm">{shareMessage}</p>}
         <div className="card-actions justify-end mt-4">
           <button type="button" className="btn btn-sm btn-square btn-outline" onClick={share} aria-label={`Share ${title}`} title="Share"><Share2 size={16} aria-hidden="true" /></button>

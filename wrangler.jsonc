@@ -7,8 +7,19 @@
     "directory": "./dist",
     "binding": "ASSETS",
   },
+  "vars": { "FIRECRAWL_MAX_CONCURRENCY": "2", "FIRECRAWL_REQUESTS_PER_MINUTE": "10" },
+  "r2_buckets": [{ "binding": "SCRAPE_CONTENT", "bucket_name": "link-shelf-content-dev" }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "queues": {
+    "producers": [{ "binding": "SCRAPE_QUEUE", "queue": "link-shelf-scrape-dev" }],
+    "consumers": [{ "queue": "link-shelf-scrape-dev", "max_retries": 3, "dead_letter_queue": "link-shelf-scrape-dev-dlq" }],
+  },
   "ratelimits": [
-    { "name": "LINK_SAVE_LIMITER", "namespace_id": "1940167301", "simple": { "limit": 10, "period": 60 } },
+    {
+      "name": "LINK_SAVE_LIMITER",
+      "namespace_id": "1940167301",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
   "d1_databases": [
     {
@@ -20,8 +31,18 @@
   ],
   "env": {
     "production": {
+      "r2_buckets": [{ "binding": "SCRAPE_CONTENT", "bucket_name": "link-shelf-content-production" }],
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "queues": {
+        "producers": [{ "binding": "SCRAPE_QUEUE", "queue": "link-shelf-scrape-production" }],
+        "consumers": [{ "queue": "link-shelf-scrape-production", "max_retries": 3, "dead_letter_queue": "link-shelf-scrape-production-dlq" }],
+      },
       "ratelimits": [
-        { "name": "LINK_SAVE_LIMITER", "namespace_id": "1940167302", "simple": { "limit": 10, "period": 60 } },
+        {
+          "name": "LINK_SAVE_LIMITER",
+          "namespace_id": "1940167302",
+          "simple": { "limit": 10, "period": 60 },
+        },
       ],
       "observability": {
         "enabled": true,
@@ -30,6 +51,8 @@
       "upload_source_maps": true,
       "vars": {
         "ENVIRONMENT": "production",
+        "FIRECRAWL_MAX_CONCURRENCY": "2",
+        "FIRECRAWL_REQUESTS_PER_MINUTE": "10",
         "CLERK_PUBLISHABLE_KEY": "pk_test_c2F2aW5nLXNhd2ZseS01NjExLmNsZXJrLmFjY291bnRzLmRldiQ",
       },
 

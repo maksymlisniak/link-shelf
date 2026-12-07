@@ -10,6 +10,7 @@ export type LinkCard = {
   description: string | null;
   image: string | null;
   createdAt: string;
+  scrapeStatus?: string;
 };
 
 type LinkCarouselProps = { items: LinkCard[]; onDelete: (item: LinkCard) => void };
