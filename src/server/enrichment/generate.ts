@@ -42,11 +42,15 @@ export async function generateEnrichment(markdown: string, _existingTags: string
       { role: "user", content: excerpt },
     ],
     response_format: responseFormat,
-    max_tokens: 512,
+    max_tokens: 768,
     temperature: 0.2,
   });
   const response = z.object({ response: z.unknown() }).parse(result).response;
-  const parsed = resultSchema.parse(typeof response === "string" ? JSON.parse(response) : response);
+  // Some providers wrap otherwise valid JSON in a Markdown fence.
+  const json = typeof response === "string"
+    ? response.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```\s*$/i, "$1")
+    : response;
+  const parsed = resultSchema.parse(typeof json === "string" ? JSON.parse(json) : json);
   const words = markdown.trim().split(/\s+/u).filter(Boolean).length;
   return { ...parsed, readingMinutes: Math.max(1, Math.ceil(words / 200)), promptVersion: PROMPT_VERSION };
 }

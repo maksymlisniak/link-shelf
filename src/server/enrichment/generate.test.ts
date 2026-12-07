@@ -17,6 +17,11 @@ describe("enrichment generation", () => {
     expect(result.tags).toEqual(["Cuba", "elections", "news", "Havana", "aviation"]);
     expect(result.keyPoints).toHaveLength(5);
   });
+  it("accepts fenced JSON without attempting to repair truncated output", async () => {
+    const result = await generateEnrichment("page", [], { run: async () => ({ response: '```json\n{"summary":"Useful","keyPoints":[],"tags":[]}\n```' }) });
+    expect(result.summary).toBe("Useful");
+    await expect(generateEnrichment("page", [], { run: async () => ({ response: '{"summary":"cut off' }) })).rejects.toThrow();
+  });
   it("rejects malformed structured results", async () => {
     await expect(generateEnrichment("page", [], { run: async () => ({ response: { summary: "", keyPoints: [], tags: [] } }) })).rejects.toThrow();
   });

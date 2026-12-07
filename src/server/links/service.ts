@@ -1,6 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
-import { and, desc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { links, linkScrapes, linkEnrichments, linkTags, tags } from "../db/schema";
 import { parsePublicUrl } from "./public-url";
@@ -254,11 +254,7 @@ export function createLinksService(
           and(
             eq(links.userId, userId),
             search
-              ? or(
-                  sql`instr(lower(${links.title}), lower(${search})) > 0`,
-                  sql`instr(lower(${links.host}), lower(${search})) > 0`,
-                  sql`instr(lower(${links.description}), lower(${search})) > 0`,
-                )
+              ? sql`${links.id} IN (SELECT rowid FROM link_search WHERE link_search MATCH ${search.match(/[\p{L}\p{N}]+/gu)?.map((word) => `"${word}"*`).join(" AND ") || '""'})`
               : undefined,
           ),
         )

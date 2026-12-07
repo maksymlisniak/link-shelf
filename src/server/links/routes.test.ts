@@ -1,10 +1,11 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { useTestDatabase } from "../../../test/database";
 import { createLinksRoutes } from "./routes";
 import type { AppEnv } from "../middlewares/auth";
 import { getDb } from "../db/db";
-import { links, linkScrapes, scrapeCleanup } from "../db/schema";
+import { links, linkScrapes, scrapeCleanup, linkEnrichments, tags, linkTags } from "../db/schema";
 
 const testDb = useTestDatabase();
 const fetchPage = async () =>
@@ -142,6 +143,29 @@ describe("links endpoints", () => {
     };
     expect(none.items).toHaveLength(0);
     expect((await request(`/api/links?q=${"a".repeat(201)}`)).status).toBe(400);
+  });
+  it("searches enrichment and tags, updates the index, and isolates users", async () => {
+    const db = getDb(testDb.database);
+    const [own, other] = await db.insert(links).values([
+      { userId: "user_test", url: "https://example.com/own", title: "First", host: "example.com" },
+      { userId: "other_user", url: "https://example.com/other", title: "Private", host: "example.com" },
+    ]).returning();
+    await db.insert(linkEnrichments).values([
+      { linkId: own.id, contentKey: "one", summary: "Космічна подорож", keyPoints: ["Quantum galaxies"] },
+      { linkId: other.id, contentKey: "two", summary: "Космічна подорож" },
+    ]);
+    const [tag] = await db.insert(tags).values({ userId: "user_test", name: "Astronomy", normalized: "astronomy" }).returning();
+    await db.insert(linkTags).values({ linkId: own.id, tagId: tag.id });
+    const search = async (term: string) => ((await (await request(`/api/links?q=${encodeURIComponent(term)}`)).json()) as { items: { id: number }[] }).items.map((item) => item.id);
+    expect(await search("КОСМІЧ")).toEqual([own.id]);
+    expect(await search("quantum")).toEqual([own.id]);
+    expect(await search("astron")).toEqual([own.id]);
+    await db.update(linkEnrichments).set({ summary: "Ocean", keyPoints: [] }).where(eq(linkEnrichments.linkId, own.id));
+    expect(await search("quantum")).toEqual([]);
+    expect(await search("ocean")).toEqual([own.id]);
+    await db.delete(linkTags).where(eq(linkTags.linkId, own.id));
+    expect(await search("astron")).toEqual([]);
+    expect(await search('" OR *')).toEqual([]);
   });
   it("exports every user's bookmarks safely and without caching", async () => {
     const empty = await request("/api/links/export");

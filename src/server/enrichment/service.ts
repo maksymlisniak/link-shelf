@@ -72,7 +72,7 @@ export async function processEnrichment(job: EnrichmentJob, env: Env): Promise<n
     await db.update(linkEnrichments).set({ lease: null, leaseUntil: null, status: retryable ? "pending" : "failed", attempts: claimed.attempts + 1, retryAt: retryable ? now() + delay : null }).where(owned);
     const category = error instanceof ZodError ? "invalid_response" : error instanceof SyntaxError ? "invalid_json" : "processing_error";
     const providerCode = error instanceof Error ? error.message.match(/^\d{3,5}(?=:)/)?.[0] : undefined;
-    console.error({ event: "ai_enrichment_failed", phase, category, providerCode, retryable });
+    console.error({ event: "ai_enrichment_failed", linkId: job.linkId, attempt: claimed.attempts + 1, phase, category, providerCode, retryable, retryDelaySeconds: retryable ? delay : null });
     return retryable ? delay : null;
   }
 }
