@@ -54,6 +54,9 @@ export function useTestDom() {
     get render() {
       return testingLibrary.render;
     },
+    get waitFor() {
+      return testingLibrary.waitFor;
+    },
     get within() {
       return testingLibrary.within;
     },

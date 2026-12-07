@@ -1,11 +1,9 @@
-import { apiRequest } from "./api";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useLinkShelf } from "./useLinkShelf";
 import { Plus } from "lucide-react";
 import EmptyShelf from "./EmptyShelf";
 
 import LinkCarousel, { type LinkCard } from "./LinkCarousel";
-
-type LinkPage = { items: LinkCard[]; hasMore: boolean };
 
 const LinkShelf = ({
   getToken,
@@ -16,19 +14,10 @@ const LinkShelf = ({
   const floatingButton = useRef<HTMLButtonElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const [items, setItems] = useState<LinkCard[]>([]);
-  const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [hasMore, setHasMore] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [hasLoaded, setHasLoaded] = useState(false);
-  const [showUpdating, setShowUpdating] = useState(false);
-  const [listError, setListError] = useState("");
-  const [formError, setFormError] = useState("");
+  const { items, page, searchInput, setSearchInput, search, hasMore, loading,
+    hasLoaded, showUpdating, listError, formError, setFormError, busy,
+    save, remove, reload, changePage } = useLinkShelf(getToken);
   const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<LinkCard | null>(null);
 
   useEffect(() => {
@@ -52,113 +41,18 @@ const LinkShelf = ({
     };
   }, []);
 
-  useEffect(() => {
-    if (loading || !items.some((item) => item.scrapeStatus === "pending" || item.enrichmentStatus === "pending"))
-      return;
-    const delay = items.some((item) => item.scrapeStatus === "pending") ? 5000 : 60000;
-    const timer = setTimeout(() => setRefresh((value) => value + 1), delay);
-    return () => clearTimeout(timer);
-  }, [items, loading]);
-
-  useEffect(() => {
-    if (!loading || !hasLoaded) {
-      setShowUpdating(false);
-      return;
-    }
-    const timer = setTimeout(() => setShowUpdating(true), 500);
-    return () => clearTimeout(timer);
-  }, [loading, hasLoaded]);
-
-  useEffect(() => {
-    const nextSearch = searchInput.trim();
-    if (nextSearch === search) return;
-    const timer = setTimeout(() => {
-      setPage(1);
-      setSearch(nextSearch);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [searchInput, search]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      setListError("Loading is taking longer than expected. Please try again.");
-      setLoading(false);
-    }, 15000);
-    setLoading(true);
-    setListError("");
-    const query = new URLSearchParams({ page: String(page), limit: "20" });
-    if (search) query.set("q", search);
-    apiRequest(getToken, `/api/links?${query}`, { signal: controller.signal })
-      .then((response) => response.json() as Promise<LinkPage>)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setItems(data.items);
-          setHasMore(data.hasMore);
-          setHasLoaded(true);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setListError(
-            error instanceof Error ? error.message : "Could not load links",
-          );
-      })
-      .finally(() => {
-        clearTimeout(timeout);
-        if (!controller.signal.aborted && !timedOut) setLoading(false);
-      });
-    return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [page, refresh, getToken, search]);
-
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setFormError("");
-    try {
-      await apiRequest(getToken, "/api/links", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
+    if (await save(url)) {
       setUrl("");
       addDialog.current?.close();
-      setPage(1);
-      setRefresh((value) => value + 1);
-    } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : "Could not save link",
-      );
-    } finally {
-      setBusy(false);
     }
   };
 
-  const remove = async () => {
-    if (!selected || busy) return;
-    setBusy(true);
-    setFormError("");
-    try {
-      await apiRequest(getToken, `/api/links/${selected.id}`, {
-        method: "DELETE",
-      });
+  const confirmRemove = async () => {
+    if (selected && await remove(selected.id)) {
       deleteDialog.current?.close();
       setSelected(null);
-      if (items.length === 1 && page > 1) setPage(page - 1);
-      setRefresh((value) => value + 1);
-    } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : "Could not delete link",
-      );
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -212,7 +106,7 @@ const LinkShelf = ({
             <button
               className="btn btn-sm mt-2"
               type="button"
-              onClick={() => setRefresh((value) => value + 1)}
+              onClick={reload}
             >
               Retry
             </button>
@@ -266,7 +160,7 @@ const LinkShelf = ({
               type="button"
               className="btn btn-sm"
               disabled={loading || !!listError || page === 1}
-              onClick={() => setPage(page - 1)}
+              onClick={() => changePage(page - 1)}
             >
               Previous
             </button>
@@ -275,7 +169,7 @@ const LinkShelf = ({
               type="button"
               className="btn btn-sm"
               disabled={loading || !!listError || !hasMore}
-              onClick={() => setPage(page + 1)}
+              onClick={() => changePage(page + 1)}
             >
               Next
             </button>
@@ -360,7 +254,7 @@ const LinkShelf = ({
               type="button"
               className="btn btn-error"
               disabled={busy}
-              onClick={remove}
+              onClick={confirmRemove}
             >
               {busy ? "Deleting…" : "Delete"}
             </button>

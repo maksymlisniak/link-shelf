@@ -160,6 +160,80 @@ describe("LinkShelf", () => {
     expect(ui.queryByText("Preparing page content…")).toBeNull();
   }, 16000);
 
+  it("ignores an older search response after a newer search completes", async () => {
+    links = [card(1)];
+    const previousFetch = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    let signal: AbortSignal | undefined;
+    const oldResponse = new Promise<Response>((resolve) => { finish = resolve; });
+    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("q=old")) { signal = init?.signal ?? undefined; return oldResponse; }
+      if (String(input).includes("q=new")) return Promise.resolve(Response.json({ items: [{ ...card(2), title: "New result" }], hasMore: false }));
+      return previousFetch(input, init);
+    }) as unknown as typeof fetch;
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    await ui.findByText("Link 1");
+    const search = ui.getByRole("searchbox", { name: "Search saved links" });
+    dom.fireEvent.change(search, { target: { value: "old" } });
+    await dom.waitFor(() => expect(signal).toBeDefined());
+    dom.fireEvent.change(search, { target: { value: "new" } });
+    await ui.findByText("New result");
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish(Response.json({ items: [{ ...card(3), title: "Stale result" }], hasMore: false })); });
+    expect(ui.queryByText("Stale result")).toBeNull();
+    expect(ui.getByText("New result")).toBeTruthy();
+  });
+
+  it("discards a pending page response when search resets the page", async () => {
+    links = Array.from({ length: 21 }, (_, index) => card(index + 1));
+    const previousFetch = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    let signal: AbortSignal | undefined;
+    const oldResponse = new Promise<Response>((resolve) => { finish = resolve; });
+    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("page=2") && !String(input).includes("q=")) { signal = init?.signal ?? undefined; return oldResponse; }
+      return previousFetch(input, init);
+    }) as unknown as typeof fetch;
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    const user = dom.userEvent.setup({ document: dom.document });
+    await user.click(await ui.findByRole("button", { name: "Next" }));
+    await dom.waitFor(() => expect(signal).toBeDefined());
+    dom.fireEvent.change(ui.getByRole("searchbox", { name: "Search saved links" }), { target: { value: "Link 1" } });
+    await dom.waitFor(() => expect(requests.some((request) => request.url.includes("page=1") && request.url.includes("q=Link+1"))).toBe(true));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish(Response.json({ items: [{ ...card(21), title: "Stale page" }], hasMore: false })); });
+    expect(ui.queryByText("Stale page")).toBeNull();
+    expect(await ui.findByRole("link", { name: "Link 1" })).toBeTruthy();
+  });
+
+  it("ignores an in-flight list response after saving a link", async () => {
+    links = [card(1)];
+    const previousFetch = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    let signal: AbortSignal | undefined;
+    let delayed = false;
+    const oldResponse = new Promise<Response>((resolve) => { finish = resolve; });
+    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
+      if (!delayed && String(input).includes("q=New")) {
+        delayed = true; signal = init?.signal ?? undefined; return oldResponse;
+      }
+      return previousFetch(input, init);
+    }) as unknown as typeof fetch;
+    const ui = dom.render(<LinkShelf getToken={getToken} />);
+    const user = dom.userEvent.setup({ document: dom.document });
+    await ui.findByText("Link 1");
+    dom.fireEvent.change(ui.getByRole("searchbox", { name: "Search saved links" }), { target: { value: "New" } });
+    await dom.waitFor(() => expect(signal).toBeDefined());
+    await user.click(ui.getByRole("button", { name: "Save a new link" }));
+    const dialog = ui.getByRole("dialog", { name: "Save a new link" });
+    await user.type(dom.within(dialog).getByLabelText("Link URL"), "https://example.com/new");
+    await user.click(dom.within(dialog).getByRole("button", { name: "Save link" }));
+    await ui.findByRole("link", { name: "New link" });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish(Response.json({ items: [], hasMore: false })); });
+    expect(ui.getByRole("link", { name: "New link" })).toBeTruthy();
+  });
+
   it("keeps existing cards mounted while search results load", async () => {
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => {
