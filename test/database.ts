@@ -9,15 +9,19 @@ export function useTestDatabase() {
   let database: D1Database;
 
   beforeEach(async () => {
-    miniflare = new Miniflare(convertV4MiniflareOptions({
-      modules: true,
-      script: "export default { fetch() { return new Response('test'); } }",
-      d1Databases: ["DB"],
-      compatibilityDate: "2026-12-05",
-    }));
+    miniflare = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: "export default { fetch() { return new Response('test'); } }",
+        d1Databases: ["DB"],
+        compatibilityDate: "2026-12-05",
+      }),
+    );
     try {
-      database = await miniflare.getD1Database("DB") as unknown as D1Database;
-      await migrate(getDb(database), { migrationsFolder: `${import.meta.dir}/../src/server/db/migrations` });
+      database = (await miniflare.getD1Database("DB")) as unknown as D1Database;
+      await migrate(getDb(database), {
+        migrationsFolder: `${import.meta.dir}/../src/server/db/migrations`,
+      });
     } catch (error) {
       await miniflare.dispose();
       miniflare = undefined;
@@ -30,5 +34,9 @@ export function useTestDatabase() {
     miniflare = undefined;
   });
 
-  return { get database() { return database; } };
+  return {
+    get database() {
+      return database;
+    },
+  };
 }

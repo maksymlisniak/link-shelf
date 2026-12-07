@@ -9,28 +9,76 @@ const MAX_HTML_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 5;
 
 export class LinkFetchError extends Error {
-  constructor(message: string, readonly reason: "fetch_failed" | "fetch_timeout" | "page_not_found" | "redirect_loop" | "invalid_redirect" | "too_many_redirects" | "redirect_url_too_long") { super(message); }
+  constructor(
+    message: string,
+    readonly reason:
+      | "fetch_failed"
+      | "fetch_timeout"
+      | "page_not_found"
+      | "redirect_loop"
+      | "invalid_redirect"
+      | "too_many_redirects"
+      | "redirect_url_too_long",
+  ) {
+    super(message);
+  }
 }
 
-async function fetchPublicPage(start: URL, fetchPage: (url: string, init?: RequestInit) => Promise<Response>) {
+async function fetchPublicPage(
+  start: URL,
+  fetchPage: (url: string, init?: RequestInit) => Promise<Response>,
+) {
   const signal = AbortSignal.timeout(10000);
   const visited = new Set<string>();
   let current = start;
   for (let redirects = 0; ; redirects++) {
-    if (visited.has(current.href)) throw new LinkFetchError("This link has a redirect loop.", "redirect_loop");
+    if (visited.has(current.href))
+      throw new LinkFetchError(
+        "This link has a redirect loop.",
+        "redirect_loop",
+      );
     visited.add(current.href);
     let response: Response;
-    try { response = await fetchPage(current.href, { headers: { Accept: "text/html" }, redirect: "manual", signal }); }
-    catch { throw new LinkFetchError("We couldn't reach this page. Please check the link and try again.", signal.aborted ? "fetch_timeout" : "fetch_failed"); }
-    if (![301, 302, 303, 307, 308].includes(response.status)) return { response, finalUrl: current };
+    try {
+      response = await fetchPage(current.href, {
+        headers: { Accept: "text/html" },
+        redirect: "manual",
+        signal,
+      });
+    } catch {
+      throw new LinkFetchError(
+        "We couldn't reach this page. Please check the link and try again.",
+        signal.aborted ? "fetch_timeout" : "fetch_failed",
+      );
+    }
+    if (![301, 302, 303, 307, 308].includes(response.status))
+      return { response, finalUrl: current };
     const location = response.headers.get("location");
     void response.body?.cancel().catch(() => {});
-    if (!location) throw new LinkFetchError("This page returned an invalid redirect.", "invalid_redirect");
-    if (redirects >= MAX_REDIRECTS) throw new LinkFetchError("This link has too many redirects.", "too_many_redirects");
+    if (!location)
+      throw new LinkFetchError(
+        "This page returned an invalid redirect.",
+        "invalid_redirect",
+      );
+    if (redirects >= MAX_REDIRECTS)
+      throw new LinkFetchError(
+        "This link has too many redirects.",
+        "too_many_redirects",
+      );
     let next: URL;
-    try { next = new URL(location, current); }
-    catch { throw new LinkFetchError("This page returned an invalid redirect.", "invalid_redirect"); }
-    if (next.href.length > 2048) throw new LinkFetchError("The redirect URL is too long.", "redirect_url_too_long");
+    try {
+      next = new URL(location, current);
+    } catch {
+      throw new LinkFetchError(
+        "This page returned an invalid redirect.",
+        "invalid_redirect",
+      );
+    }
+    if (next.href.length > 2048)
+      throw new LinkFetchError(
+        "The redirect URL is too long.",
+        "redirect_url_too_long",
+      );
     current = parsePublicUrl(next.href);
   }
 }
@@ -112,13 +160,23 @@ export function createLinksService(
 ) {
   return {
     async exportBookmarks() {
-      return getDb(database).select({ url: links.url, title: links.title, createdAt: links.createdAt })
-        .from(links).where(eq(links.userId, userId))
-        .orderBy(desc(links.createdAt), desc(links.id)).limit(10001);
+      return getDb(database)
+        .select({
+          url: links.url,
+          title: links.title,
+          createdAt: links.createdAt,
+        })
+        .from(links)
+        .where(eq(links.userId, userId))
+        .orderBy(desc(links.createdAt), desc(links.id))
+        .limit(10001);
     },
     async save(url: string, scrapeKey?: string) {
       const requestedUrl = parsePublicUrl(url);
-      const { response, finalUrl } = await fetchPublicPage(requestedUrl, fetchPage);
+      const { response, finalUrl } = await fetchPublicPage(
+        requestedUrl,
+        fetchPage,
+      );
       if (response.status === 404 || response.status === 410) {
         await response.body?.cancel().catch(() => {});
         throw new LinkFetchError(
@@ -155,21 +213,52 @@ export function createLinksService(
       const db = getDb(database);
       // D1 executes a batch on one connection in a single transaction.
       const [[saved]] = await db.batch([
-        db.insert(links).values({ userId, url: finalUrl.href, host: finalUrl.host, title: data.title || finalUrl.host, description: data.description, image }).returning(),
-        db.insert(linkScrapes).values({ linkId: sql`last_insert_rowid()`, scrapeKey: scrapeKey ?? null, scrapeStatus: scrapeKey ? "pending" : "not_requested" }),
+        db
+          .insert(links)
+          .values({
+            userId,
+            url: finalUrl.href,
+            host: finalUrl.host,
+            title: data.title || finalUrl.host,
+            description: data.description,
+            image,
+          })
+          .returning(),
+        db
+          .insert(linkScrapes)
+          .values({
+            linkId: sql`last_insert_rowid()`,
+            scrapeKey: scrapeKey ?? null,
+            scrapeStatus: scrapeKey ? "pending" : "not_requested",
+          }),
       ]);
-      return { ...saved, scrapeStatus: scrapeKey ? "pending" : "not_requested", scrapeKey: scrapeKey ?? null };
+      return {
+        ...saved,
+        scrapeStatus: scrapeKey ? "pending" : "not_requested",
+        scrapeKey: scrapeKey ?? null,
+      };
     },
     async list(page: number, limit: number, search = "") {
       const rows = await getDb(database)
-        .select({ ...getTableColumns(links), scrapeStatus: linkScrapes.scrapeStatus, scrapedAt: linkScrapes.scrapedAt })
+        .select({
+          ...getTableColumns(links),
+          scrapeStatus: linkScrapes.scrapeStatus,
+          scrapedAt: linkScrapes.scrapedAt,
+        })
         .from(links)
         .leftJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
-        .where(and(eq(links.userId, userId), search ? or(
-          sql`instr(lower(${links.title}), lower(${search})) > 0`,
-          sql`instr(lower(${links.host}), lower(${search})) > 0`,
-          sql`instr(lower(${links.description}), lower(${search})) > 0`,
-        ) : undefined))
+        .where(
+          and(
+            eq(links.userId, userId),
+            search
+              ? or(
+                  sql`instr(lower(${links.title}), lower(${search})) > 0`,
+                  sql`instr(lower(${links.host}), lower(${search})) > 0`,
+                  sql`instr(lower(${links.description}), lower(${search})) > 0`,
+                )
+              : undefined,
+          ),
+        )
         .orderBy(desc(links.createdAt), desc(links.id))
         .limit(limit + 1)
         .offset((page - 1) * limit);

@@ -4,7 +4,8 @@ const Hero = ({ onAdd }: { onAdd: () => void }) => (
       <div className="max-w-md">
         <h1 className="text-5xl font-bold">Your links, all in one place</h1>
         <p className="py-6">
-          Save interesting links to your shelf and find them again whenever you need them.
+          Save interesting links to your shelf and find them again whenever you
+          need them.
         </p>
         <button className="btn btn-primary" type="button" onClick={onAdd}>
           Save a new link

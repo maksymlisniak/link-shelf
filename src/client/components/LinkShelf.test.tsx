@@ -1,4 +1,12 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+} from "bun:test";
 import { useTestDom } from "../../../test/dom";
 import { act } from "react";
 import type { LinkCard } from "./LinkCarousel";
@@ -10,14 +18,24 @@ let originalFetch: typeof fetch;
 const getToken = async () => "test-session-token";
 
 const card = (id: number): LinkCard => ({
-  id, url: `https://example.com/${id}`, title: `Link ${id}`,
-  host: "example.com", description: "Description", image: null, createdAt: new Date().toISOString(),
+  id,
+  url: `https://example.com/${id}`,
+  title: `Link ${id}`,
+  host: "example.com",
+  description: "Description",
+  image: null,
+  createdAt: new Date().toISOString(),
 });
 let links: LinkCard[];
 let failList: boolean;
 let failDelete: boolean;
 let failSave: boolean;
-let requests: { url: string; method: string; body?: string; authorization: string | null }[];
+let requests: {
+  url: string;
+  method: string;
+  body?: string;
+  authorization: string | null;
+}[];
 
 beforeAll(async () => {
   LinkShelf = (await import("./LinkShelf")).default;
@@ -30,29 +48,46 @@ beforeEach(() => {
   failDelete = false;
   failSave = false;
   requests = [];
-  globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input);
-    const method = init?.method || "GET";
-    requests.push({ url, method, body: init?.body as string | undefined, authorization: new Headers(init?.headers).get("Authorization") });
-    if (method === "POST") {
-      if (failSave) return Response.json({ error: "Save failed" }, { status: 502 });
-      const body = JSON.parse(String(init?.body)) as { url: string };
-      links.unshift({ ...card(42), url: body.url, title: "New link" });
-      return Response.json(links[0], { status: 201 });
-    }
-    if (method === "DELETE") {
-      if (failDelete) return Response.json({ error: "Delete failed" }, { status: 500 });
-      const id = Number(url.split("/").at(-1));
-      links = links.filter((item) => item.id !== id);
-      return new Response(null, { status: 204 });
-    }
-    if (failList) return Response.json({ error: "Could not load" }, { status: 500 });
-    const params = new URL(url, "http://localhost").searchParams;
-    const page = Number(params.get("page"));
-    const query = (params.get("q") ?? "").toLowerCase();
-    const filtered = links.filter((item) => [item.title, item.host, item.description ?? ""].some((value) => value.toLowerCase().includes(query)));
-    return Response.json({ items: filtered.slice((page - 1) * 20, page * 20), hasMore: filtered.length > page * 20 });
-  }) as unknown as typeof fetch;
+  globalThis.fetch = mock(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method || "GET";
+      requests.push({
+        url,
+        method,
+        body: init?.body as string | undefined,
+        authorization: new Headers(init?.headers).get("Authorization"),
+      });
+      if (method === "POST") {
+        if (failSave)
+          return Response.json({ error: "Save failed" }, { status: 502 });
+        const body = JSON.parse(String(init?.body)) as { url: string };
+        links.unshift({ ...card(42), url: body.url, title: "New link" });
+        return Response.json(links[0], { status: 201 });
+      }
+      if (method === "DELETE") {
+        if (failDelete)
+          return Response.json({ error: "Delete failed" }, { status: 500 });
+        const id = Number(url.split("/").at(-1));
+        links = links.filter((item) => item.id !== id);
+        return new Response(null, { status: 204 });
+      }
+      if (failList)
+        return Response.json({ error: "Could not load" }, { status: 500 });
+      const params = new URL(url, "http://localhost").searchParams;
+      const page = Number(params.get("page"));
+      const query = (params.get("q") ?? "").toLowerCase();
+      const filtered = links.filter((item) =>
+        [item.title, item.host, item.description ?? ""].some((value) =>
+          value.toLowerCase().includes(query),
+        ),
+      );
+      return Response.json({
+        items: filtered.slice((page - 1) * 20, page * 20),
+        hasMore: filtered.length > page * 20,
+      });
+    },
+  ) as unknown as typeof fetch;
 });
 
 afterEach(() => {
@@ -65,35 +100,65 @@ describe("LinkShelf", () => {
     const previousFetch = globalThis.fetch;
     let listCalls = 0;
     let started!: () => void;
-    const pollStarted = new Promise<void>((resolve) => { started = resolve; });
+    const pollStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     let finish!: (response: Response) => void;
     let pollSignal: AbortSignal | undefined;
-    const response = new Promise<Response>((resolve) => { finish = resolve; });
-    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).startsWith("/api/links?") && ++listCalls === 2) { pollSignal = init?.signal ?? undefined; started(); return response; }
-      return previousFetch(input, init);
-    }) as unknown as typeof fetch;
+    const response = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    globalThis.fetch = mock(
+      (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).startsWith("/api/links?") && ++listCalls === 2) {
+          pollSignal = init?.signal ?? undefined;
+          started();
+          return response;
+        }
+        return previousFetch(input, init);
+      },
+    ) as unknown as typeof fetch;
     const ui = dom.render(<LinkShelf getToken={getToken} />);
     await ui.findByText("Preparing page content…");
-    await act(async () => { await Bun.sleep(5100); });
+    await act(async () => {
+      await Bun.sleep(5100);
+    });
     await pollStarted;
-    await act(async () => { await Bun.sleep(5200); });
+    await act(async () => {
+      await Bun.sleep(5200);
+    });
     expect(pollSignal?.aborted).toBe(false);
     expect(listCalls).toBe(2);
-    await act(async () => { finish(Response.json({ items: [{ ...card(1), title: "Ready link", scrapeStatus: "complete" }], hasMore: false })); });
+    await act(async () => {
+      finish(
+        Response.json({
+          items: [
+            { ...card(1), title: "Ready link", scrapeStatus: "complete" },
+          ],
+          hasMore: false,
+        }),
+      );
+    });
     await ui.findByText("Ready link");
     expect(ui.queryByText("Preparing page content…")).toBeNull();
   }, 16000);
 
   it("keeps existing cards mounted while search results load", async () => {
     let finish!: (response: Response) => void;
-    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
     const previousFetch = globalThis.fetch;
     links = [card(1)];
-    globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => String(input).includes("q=Link") ? pending : previousFetch(input, init)) as unknown as typeof fetch;
+    globalThis.fetch = mock(
+      (input: string | URL | Request, init?: RequestInit) =>
+        String(input).includes("q=Link") ? pending : previousFetch(input, init),
+    ) as unknown as typeof fetch;
     const ui = dom.render(<LinkShelf getToken={getToken} />);
     const original = await ui.findByRole("link", { name: "Link 1" });
-    await dom.userEvent.setup({ document: dom.document }).type(ui.getByRole("searchbox", { name: "Search saved links" }), "Link");
+    await dom.userEvent
+      .setup({ document: dom.document })
+      .type(ui.getByRole("searchbox", { name: "Search saved links" }), "Link");
     expect(await ui.findByText("Updating links…")).toBeTruthy();
     expect(ui.getByRole("link", { name: "Link 1" })).toBe(original);
     finish(Response.json({ items: [card(1)], hasMore: false }));
@@ -105,9 +170,16 @@ describe("LinkShelf", () => {
     const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     await ui.findByText("Link 1");
-    await user.type(ui.getByRole("searchbox", { name: "Search saved links" }), "missing");
-    expect(await ui.findByText("No links found. Try a different search.")).toBeTruthy();
-    expect(requests.some((entry) => entry.url.includes("q=missing"))).toBe(true);
+    await user.type(
+      ui.getByRole("searchbox", { name: "Search saved links" }),
+      "missing",
+    );
+    expect(
+      await ui.findByText("No links found. Try a different search."),
+    ).toBeTruthy();
+    expect(requests.some((entry) => entry.url.includes("q=missing"))).toBe(
+      true,
+    );
     await user.clear(ui.getByRole("searchbox", { name: "Search saved links" }));
     expect(await ui.findByText("Link 1")).toBeTruthy();
   });
@@ -117,10 +189,16 @@ describe("LinkShelf", () => {
     const user = dom.userEvent.setup({ document: dom.document });
     const original = Object.getOwnPropertyDescriptor(navigator, "share");
     const share = mock(async () => {});
-    Object.defineProperty(navigator, "share", { configurable: true, value: share });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: share,
+    });
     try {
       await user.click(await ui.findByRole("button", { name: "Share Link 1" }));
-      expect(share).toHaveBeenCalledWith({ title: "Link 1", url: "https://example.com/1" });
+      expect(share).toHaveBeenCalledWith({
+        title: "Link 1",
+        url: "https://example.com/1",
+      });
     } finally {
       if (original) Object.defineProperty(navigator, "share", original);
       else Reflect.deleteProperty(navigator, "share");
@@ -132,18 +210,29 @@ describe("LinkShelf", () => {
     const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
     const originalShare = Object.getOwnPropertyDescriptor(navigator, "share");
-    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const originalClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard",
+    );
     const writeText = mock(async () => {});
-    Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: undefined,
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     try {
       await user.click(await ui.findByRole("button", { name: "Share Link 1" }));
       expect(writeText).toHaveBeenCalledWith("https://example.com/1");
       expect(await ui.findByText("Link copied to clipboard.")).toBeTruthy();
     } finally {
-      if (originalShare) Object.defineProperty(navigator, "share", originalShare);
+      if (originalShare)
+        Object.defineProperty(navigator, "share", originalShare);
       else Reflect.deleteProperty(navigator, "share");
-      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      if (originalClipboard)
+        Object.defineProperty(navigator, "clipboard", originalClipboard);
       else Reflect.deleteProperty(navigator, "clipboard");
     }
   });
@@ -166,7 +255,9 @@ describe("LinkShelf", () => {
     failList = true;
     const ui = dom.render(<LinkShelf getToken={getToken} />);
     const user = dom.userEvent.setup({ document: dom.document });
-    expect((await ui.findByRole("alert")).textContent).toContain("Could not load");
+    expect((await ui.findByRole("alert")).textContent).toContain(
+      "Could not load",
+    );
     failList = false;
     await user.click(ui.getByRole("button", { name: "Retry" }));
     expect(await ui.findByText("No links saved yet.")).toBeTruthy();
@@ -178,12 +269,27 @@ describe("LinkShelf", () => {
     await ui.findByText("No links saved yet.");
     await user.click(ui.getByRole("button", { name: "Save a new link" }));
     const dialog = ui.getByRole("dialog", { name: "Save a new link" });
-    expect(dom.document.activeElement).toBe(dom.within(dialog).getByLabelText("Link URL"));
-    await user.type(dom.within(dialog).getByLabelText("Link URL"), "https://example.com/new");
-    await user.click(dom.within(dialog).getByRole("button", { name: "Save link" }));
+    expect(dom.document.activeElement).toBe(
+      dom.within(dialog).getByLabelText("Link URL"),
+    );
+    await user.type(
+      dom.within(dialog).getByLabelText("Link URL"),
+      "https://example.com/new",
+    );
+    await user.click(
+      dom.within(dialog).getByRole("button", { name: "Save link" }),
+    );
     expect(await ui.findByRole("link", { name: "New link" })).toBeTruthy();
-    expect(requests.find((request) => request.method === "POST")?.body).toBe(JSON.stringify({ url: "https://example.com/new" }));
-    expect(requests.filter((request) => request.url.startsWith("/api/links")).every((request) => request.authorization === "Bearer test-session-token")).toBe(true);
+    expect(requests.find((request) => request.method === "POST")?.body).toBe(
+      JSON.stringify({ url: "https://example.com/new" }),
+    );
+    expect(
+      requests
+        .filter((request) => request.url.startsWith("/api/links"))
+        .every(
+          (request) => request.authorization === "Bearer test-session-token",
+        ),
+    ).toBe(true);
   });
 
   it("keeps the form open when saving fails", async () => {
@@ -193,8 +299,13 @@ describe("LinkShelf", () => {
     await ui.findByText("No links saved yet.");
     await user.click(ui.getByRole("button", { name: "Save a new link" }));
     const dialog = ui.getByRole("dialog", { name: "Save a new link" });
-    await user.type(dom.within(dialog).getByLabelText("Link URL"), "https://example.com/new");
-    await user.click(dom.within(dialog).getByRole("button", { name: "Save link" }));
+    await user.type(
+      dom.within(dialog).getByLabelText("Link URL"),
+      "https://example.com/new",
+    );
+    await user.click(
+      dom.within(dialog).getByRole("button", { name: "Save link" }),
+    );
     expect(await dom.within(dialog).findByText("Save failed")).toBeTruthy();
     expect(ui.getByRole("dialog", { name: "Save a new link" })).toBeTruthy();
   });
@@ -205,15 +316,23 @@ describe("LinkShelf", () => {
     const user = dom.userEvent.setup({ document: dom.document });
     await user.click(await ui.findByRole("button", { name: "Delete Link 1" }));
     let dialog = ui.getByRole("dialog", { name: "Delete link?" });
-    await user.click(dom.within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
+    await user.click(
+      dom.within(dialog).getByRole("button", { name: "Cancel" }),
+    );
+    expect(
+      requests.filter((request) => request.method === "DELETE"),
+    ).toHaveLength(0);
     await user.click(ui.getByRole("button", { name: "Delete Link 1" }));
     dialog = ui.getByRole("dialog", { name: "Delete link?" });
     failDelete = true;
-    await user.click(dom.within(dialog).getByRole("button", { name: "Delete" }));
+    await user.click(
+      dom.within(dialog).getByRole("button", { name: "Delete" }),
+    );
     expect(await dom.within(dialog).findByText("Delete failed")).toBeTruthy();
     failDelete = false;
-    await user.click(dom.within(dialog).getByRole("button", { name: "Delete" }));
+    await user.click(
+      dom.within(dialog).getByRole("button", { name: "Delete" }),
+    );
     expect(await ui.findByText("No links saved yet.")).toBeTruthy();
   });
 
@@ -224,8 +343,12 @@ describe("LinkShelf", () => {
     await user.click(await ui.findByRole("button", { name: "Next" }));
     await user.click(await ui.findByRole("button", { name: "Delete Link 21" }));
     const dialog = ui.getByRole("dialog", { name: "Delete link?" });
-    await user.click(dom.within(dialog).getByRole("button", { name: "Delete" }));
+    await user.click(
+      dom.within(dialog).getByRole("button", { name: "Delete" }),
+    );
     expect(await ui.findByRole("link", { name: "Link 1" })).toBeTruthy();
-    expect(requests.some((request) => request.url.includes("page=2"))).toBe(true);
+    expect(requests.some((request) => request.url.includes("page=2"))).toBe(
+      true,
+    );
   });
 });

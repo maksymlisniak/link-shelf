@@ -7,12 +7,25 @@
     "directory": "./dist",
     "binding": "ASSETS",
   },
-  "vars": { "FIRECRAWL_MAX_CONCURRENCY": "2", "FIRECRAWL_REQUESTS_PER_MINUTE": "10" },
-  "r2_buckets": [{ "binding": "SCRAPE_CONTENT", "bucket_name": "link-shelf-content-dev" }],
+  "vars": {
+    "FIRECRAWL_MAX_CONCURRENCY": "2",
+    "FIRECRAWL_REQUESTS_PER_MINUTE": "10",
+  },
+  "r2_buckets": [
+    { "binding": "SCRAPE_CONTENT", "bucket_name": "link-shelf-content-dev" },
+  ],
   "triggers": { "crons": ["*/5 * * * *"] },
   "queues": {
-    "producers": [{ "binding": "SCRAPE_QUEUE", "queue": "link-shelf-scrape-dev" }],
-    "consumers": [{ "queue": "link-shelf-scrape-dev", "max_retries": 3, "dead_letter_queue": "link-shelf-scrape-dev-dlq" }],
+    "producers": [
+      { "binding": "SCRAPE_QUEUE", "queue": "link-shelf-scrape-dev" },
+    ],
+    "consumers": [
+      {
+        "queue": "link-shelf-scrape-dev",
+        "max_retries": 3,
+        "dead_letter_queue": "link-shelf-scrape-dev-dlq",
+      },
+    ],
   },
   "ratelimits": [
     {
@@ -31,11 +44,27 @@
   ],
   "env": {
     "production": {
-      "r2_buckets": [{ "binding": "SCRAPE_CONTENT", "bucket_name": "link-shelf-content-production" }],
+      "r2_buckets": [
+        {
+          "binding": "SCRAPE_CONTENT",
+          "bucket_name": "link-shelf-content-production",
+        },
+      ],
       "triggers": { "crons": ["*/5 * * * *"] },
       "queues": {
-        "producers": [{ "binding": "SCRAPE_QUEUE", "queue": "link-shelf-scrape-production" }],
-        "consumers": [{ "queue": "link-shelf-scrape-production", "max_retries": 3, "dead_letter_queue": "link-shelf-scrape-production-dlq" }],
+        "producers": [
+          {
+            "binding": "SCRAPE_QUEUE",
+            "queue": "link-shelf-scrape-production",
+          },
+        ],
+        "consumers": [
+          {
+            "queue": "link-shelf-scrape-production",
+            "max_retries": 3,
+            "dead_letter_queue": "link-shelf-scrape-production-dlq",
+          },
+        ],
       },
       "ratelimits": [
         {

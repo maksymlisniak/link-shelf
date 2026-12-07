@@ -9,16 +9,30 @@ export function useTestDom() {
 
   beforeAll(async () => {
     const globals: Record<string, unknown> = {
-      window, document: window.document, navigator: window.navigator,
-      HTMLElement: window.HTMLElement, HTMLDialogElement: window.HTMLDialogElement,
-      Node: window.Node, MutationObserver: window.MutationObserver,
+      window,
+      document: window.document,
+      navigator: window.navigator,
+      HTMLElement: window.HTMLElement,
+      HTMLDialogElement: window.HTMLDialogElement,
+      Node: window.Node,
+      MutationObserver: window.MutationObserver,
       getComputedStyle: window.getComputedStyle.bind(window),
-      ResizeObserver: class { observe() {} disconnect() {} },
+      ResizeObserver: class {
+        observe() {}
+        disconnect() {}
+      },
       IS_REACT_ACT_ENVIRONMENT: true,
     };
     for (const [key, value] of Object.entries(globals)) {
-      originalGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+      originalGlobals.set(
+        key,
+        Object.getOwnPropertyDescriptor(globalThis, key),
+      );
+      Object.defineProperty(globalThis, key, {
+        configurable: true,
+        writable: true,
+        value,
+      });
     }
     testingLibrary = await import("@testing-library/react/pure");
     userEvent = (await import("@testing-library/user-event")).default;
@@ -34,10 +48,20 @@ export function useTestDom() {
   });
 
   return {
-    get document() { return window.document as unknown as Document; },
-    get render() { return testingLibrary.render; },
-    get within() { return testingLibrary.within; },
-    get fireEvent() { return testingLibrary.fireEvent; },
-    get userEvent() { return userEvent; },
+    get document() {
+      return window.document as unknown as Document;
+    },
+    get render() {
+      return testingLibrary.render;
+    },
+    get within() {
+      return testingLibrary.within;
+    },
+    get fireEvent() {
+      return testingLibrary.fireEvent;
+    },
+    get userEvent() {
+      return userEvent;
+    },
   };
 }

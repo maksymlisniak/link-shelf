@@ -6,7 +6,11 @@ import LinkCarousel, { type LinkCard } from "./LinkCarousel";
 
 type LinkPage = { items: LinkCard[]; hasMore: boolean };
 
-const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => {
+const LinkShelf = ({
+  getToken,
+}: {
+  getToken: () => Promise<string | null>;
+}) => {
   const addDialog = useRef<HTMLDialogElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
@@ -26,13 +30,17 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   const [selected, setSelected] = useState<LinkCard | null>(null);
 
   useEffect(() => {
-    if (loading || !items.some((item) => item.scrapeStatus === "pending")) return;
+    if (loading || !items.some((item) => item.scrapeStatus === "pending"))
+      return;
     const timer = setTimeout(() => setRefresh((value) => value + 1), 5000);
     return () => clearTimeout(timer);
   }, [items, loading]);
 
   useEffect(() => {
-    if (!loading || !hasLoaded) { setShowUpdating(false); return; }
+    if (!loading || !hasLoaded) {
+      setShowUpdating(false);
+      return;
+    }
     const timer = setTimeout(() => setShowUpdating(true), 500);
     return () => clearTimeout(timer);
   }, [loading, hasLoaded]);
@@ -40,26 +48,49 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
   useEffect(() => {
     const nextSearch = searchInput.trim();
     if (nextSearch === search) return;
-    const timer = setTimeout(() => { setPage(1); setSearch(nextSearch); }, 350);
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearch(nextSearch);
+    }, 350);
     return () => clearTimeout(timer);
   }, [searchInput, search]);
 
   useEffect(() => {
     const controller = new AbortController();
     let timedOut = false;
-    const timeout = setTimeout(() => { timedOut = true; controller.abort(); setListError("Loading is taking longer than expected. Please try again."); setLoading(false); }, 15000);
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      setListError("Loading is taking longer than expected. Please try again.");
+      setLoading(false);
+    }, 15000);
     setLoading(true);
     setListError("");
     const query = new URLSearchParams({ page: String(page), limit: "20" });
     if (search) query.set("q", search);
     apiRequest(getToken, `/api/links?${query}`, { signal: controller.signal })
       .then((response) => response.json() as Promise<LinkPage>)
-      .then((data) => { if (!controller.signal.aborted) { setItems(data.items); setHasMore(data.hasMore); setHasLoaded(true); } })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Could not load links");
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setItems(data.items);
+          setHasMore(data.hasMore);
+          setHasLoaded(true);
+        }
       })
-      .finally(() => { clearTimeout(timeout); if (!controller.signal.aborted && !timedOut) setLoading(false); });
-    return () => { clearTimeout(timeout); controller.abort(); };
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setListError(
+            error instanceof Error ? error.message : "Could not load links",
+          );
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (!controller.signal.aborted && !timedOut) setLoading(false);
+      });
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [page, refresh, getToken, search]);
 
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
@@ -78,8 +109,12 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
       setPage(1);
       setRefresh((value) => value + 1);
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Could not save link");
-    } finally { setBusy(false); }
+      setFormError(
+        error instanceof Error ? error.message : "Could not save link",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const remove = async () => {
@@ -87,80 +122,209 @@ const LinkShelf = ({ getToken }: { getToken: () => Promise<string | null> }) => 
     setBusy(true);
     setFormError("");
     try {
-      await apiRequest(getToken, `/api/links/${selected.id}`, { method: "DELETE" });
+      await apiRequest(getToken, `/api/links/${selected.id}`, {
+        method: "DELETE",
+      });
       deleteDialog.current?.close();
       setSelected(null);
       if (items.length === 1 && page > 1) setPage(page - 1);
       setRefresh((value) => value + 1);
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Could not delete link");
-    } finally { setBusy(false); }
+      setFormError(
+        error instanceof Error ? error.message : "Could not delete link",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const openAddDialog = () => { setFormError(""); addDialog.current?.showModal(); urlInput.current?.focus(); };
+  const openAddDialog = () => {
+    setFormError("");
+    addDialog.current?.showModal();
+    urlInput.current?.focus();
+  };
 
   return (
     <>
       <Hero onAdd={openAddDialog} />
       <section className="min-h-[320px] p-5" aria-label="Saved links">
         <div className="mx-auto mb-5 flex max-w-xl gap-2" role="search">
-          <label htmlFor="search-links" className="sr-only">Search saved links</label>
-          <input id="search-links" type="search" className="input input-bordered w-full" maxLength={200} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search links" />
+          <label htmlFor="search-links" className="sr-only">
+            Search saved links
+          </label>
+          <input
+            id="search-links"
+            type="search"
+            className="input input-bordered w-full"
+            maxLength={200}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Search links"
+          />
         </div>
-        {hasLoaded && <div className="min-h-6 text-sm text-base-content/60" role="status">{showUpdating ? "Updating links…" : ""}</div>}
-        {listError && <div role="alert" className="mb-3"><p>{listError}</p><button className="btn btn-sm mt-2" type="button" onClick={() => setRefresh((value) => value + 1)}>Retry</button></div>}
+        {hasLoaded && (
+          <div className="min-h-6 text-sm text-base-content/60" role="status">
+            {showUpdating ? "Updating links…" : ""}
+          </div>
+        )}
+        {listError && (
+          <div role="alert" className="mb-3">
+            <p>{listError}</p>
+            <button
+              className="btn btn-sm mt-2"
+              type="button"
+              onClick={() => setRefresh((value) => value + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {loading && !hasLoaded ? (
-          <div role="status" aria-label="Loading links" className="flex w-full gap-4 overflow-hidden p-1">
+          <div
+            role="status"
+            aria-label="Loading links"
+            className="flex w-full gap-4 overflow-hidden p-1"
+          >
             {Array.from({ length: 4 }, (_, index) => (
-              <div key={index} aria-hidden="true" className="card w-80 shrink-0 overflow-hidden bg-base-100 shadow-sm">
+              <div
+                key={index}
+                aria-hidden="true"
+                className="card w-80 shrink-0 overflow-hidden bg-base-100 shadow-sm"
+              >
                 <div className="skeleton aspect-video w-full rounded-none" />
                 <div className="card-body gap-3">
                   <div className="skeleton h-4 w-28" />
                   <div className="skeleton h-6 w-48" />
                   <div className="skeleton h-4 w-full" />
                   <div className="skeleton h-4 w-3/4" />
-                  <div className="flex justify-end gap-2 mt-4"><div className="skeleton h-8 w-20" /><div className="skeleton h-8 w-20" /></div>
+                  <div className="flex justify-end gap-2 mt-4">
+                    <div className="skeleton h-8 w-20" />
+                    <div className="skeleton h-8 w-20" />
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         ) : !hasLoaded ? null : items.length === 0 && search ? (
-          <p role="status" className="py-10 text-center text-base-content/70">No links found. Try a different search.</p>
+          <p role="status" className="py-10 text-center text-base-content/70">
+            No links found. Try a different search.
+          </p>
         ) : items.length === 0 ? (
           <EmptyShelf />
         ) : (
-          <LinkCarousel items={items} onDelete={(item) => { setSelected(item); setFormError(""); deleteDialog.current?.showModal(); }} />
+          <LinkCarousel
+            items={items}
+            onDelete={(item) => {
+              setSelected(item);
+              setFormError("");
+              deleteDialog.current?.showModal();
+            }}
+          />
         )}
         {hasLoaded && (page > 1 || hasMore) && (
           <div className="flex justify-center items-center gap-4 mt-4">
-            <button type="button" className="btn btn-sm" disabled={loading || !!listError || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={loading || !!listError || page === 1}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </button>
             <span>Page {page}</span>
-            <button type="button" className="btn btn-sm" disabled={loading || !!listError || !hasMore} onClick={() => setPage(page + 1)}>Next</button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={loading || !!listError || !hasMore}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
           </div>
         )}
       </section>
-      <dialog ref={addDialog} className="modal" aria-labelledby="add-link-title" onCancel={(event) => { if (busy) event.preventDefault(); }}>
+      <dialog
+        ref={addDialog}
+        className="modal"
+        aria-labelledby="add-link-title"
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
         <div className="modal-box">
-          <h2 id="add-link-title" className="text-xl font-bold">Save a new link</h2>
+          <h2 id="add-link-title" className="text-xl font-bold">
+            Save a new link
+          </h2>
           <form onSubmit={add}>
-            <label className="form-control block mt-4" htmlFor="link-url">Link URL</label>
-            <input ref={urlInput} id="link-url" className="input input-bordered w-full mt-2" type="url" required value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com" />
-            {formError && <p className="text-error mt-3" role="alert">{formError}</p>}
+            <label className="form-control block mt-4" htmlFor="link-url">
+              Link URL
+            </label>
+            <input
+              ref={urlInput}
+              id="link-url"
+              className="input input-bordered w-full mt-2"
+              type="url"
+              required
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://example.com"
+            />
+            {formError && (
+              <p className="text-error mt-3" role="alert">
+                {formError}
+              </p>
+            )}
             <div className="modal-action">
-              <button type="button" className="btn" disabled={busy} onClick={() => addDialog.current?.close()}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save link"}</button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => addDialog.current?.close()}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? "Saving…" : "Save link"}
+              </button>
             </div>
           </form>
         </div>
       </dialog>
-      <dialog ref={deleteDialog} className="modal" aria-labelledby="delete-link-title" onCancel={(event) => { if (busy) event.preventDefault(); }}>
+      <dialog
+        ref={deleteDialog}
+        className="modal"
+        aria-labelledby="delete-link-title"
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
         <div className="modal-box">
-          <h2 id="delete-link-title" className="text-xl font-bold">Delete link?</h2>
+          <h2 id="delete-link-title" className="text-xl font-bold">
+            Delete link?
+          </h2>
           <p className="mt-4">Remove “{selected?.title}” from your shelf?</p>
-          {formError && <p className="text-error mt-3" role="alert">{formError}</p>}
+          {formError && (
+            <p className="text-error mt-3" role="alert">
+              {formError}
+            </p>
+          )}
           <div className="modal-action">
-            <button type="button" className="btn" disabled={busy} onClick={() => deleteDialog.current?.close()}>Cancel</button>
-            <button type="button" className="btn btn-error" disabled={busy} onClick={remove}>{busy ? "Deleting…" : "Delete"}</button>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => deleteDialog.current?.close()}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-error"
+              disabled={busy}
+              onClick={remove}
+            >
+              {busy ? "Deleting…" : "Delete"}
+            </button>
           </div>
         </div>
       </dialog>

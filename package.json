@@ -11,6 +11,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "lint": "eslint \"src/**/*.{js,ts,tsx,astro}\"",
+    "prettify": "prettier --plugin prettier-plugin-astro --write \"src/**/*.{js,ts,tsx,astro,css}\" \"test/**/*.{js,ts,tsx}\" \"*.{json,jsonc,js,mjs,ts}\"",
     "worker": "wrangler dev",
     "dev": "concurrently \"bun run client\" \"bun run worker\"",
     "dryrun:prod": "bun run build:client && wrangler deploy --dry-run --env production",
@@ -55,6 +56,8 @@
     "eslint-plugin-astro": "^3.2.3",
     "happy-dom": "^21.0.4",
     "miniflare": "5.20261201.0-beta",
+    "prettier": "^3.10.2",
+    "prettier-plugin-astro": "^1.1.2",
     "typescript-eslint": "^8.74.0"
   }
 }

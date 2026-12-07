@@ -12,7 +12,9 @@ export type AppEnv = {
     FIRECRAWL_API_KEY: string;
     FIRECRAWL_MAX_CONCURRENCY?: string;
     FIRECRAWL_REQUESTS_PER_MINUTE?: string;
-    LINK_SAVE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
+    LINK_SAVE_LIMITER: {
+      limit(options: { key: string }): Promise<{ success: boolean }>;
+    };
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;
@@ -21,16 +23,20 @@ export type AppEnv = {
 };
 
 export const checkAuthConfig = createMiddleware<AppEnv>(async (c, next) => {
-  if (!c.req.header("Authorization")?.startsWith("Bearer ")) return c.json({ error: "Unauthorized" }, 401);
-  if (!c.env.CLERK_SECRET_KEY || !c.env.CLERK_PUBLISHABLE_KEY) return c.json({ error: "Authentication is not configured" }, 503);
+  if (!c.req.header("Authorization")?.startsWith("Bearer "))
+    return c.json({ error: "Unauthorized" }, 401);
+  if (!c.env.CLERK_SECRET_KEY || !c.env.CLERK_PUBLISHABLE_KEY)
+    return c.json({ error: "Authentication is not configured" }, 503);
   await next();
 });
 
-export const authenticateWithClerk = createMiddleware<AppEnv>((c, next) => clerkMiddleware({
-  secretKey: c.env.CLERK_SECRET_KEY,
-  publishableKey: c.env.CLERK_PUBLISHABLE_KEY,
-  jwtKey: c.env.CLERK_JWT_KEY,
-})(c, next));
+export const authenticateWithClerk = createMiddleware<AppEnv>((c, next) =>
+  clerkMiddleware({
+    secretKey: c.env.CLERK_SECRET_KEY,
+    publishableKey: c.env.CLERK_PUBLISHABLE_KEY,
+    jwtKey: c.env.CLERK_JWT_KEY,
+  })(c, next),
+);
 
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   const userId = getAuth(c)?.userId;

@@ -4,22 +4,23 @@ import "../styles/global.css";
 
 <!doctype html>
 <html lang="en">
-	<head>
-		<script is:inline>
-			try {
-				const theme = localStorage.getItem("link-shelf-theme");
-				if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme === "light" ? "bumblebee" : "dark";
-			} catch {}
-		</script>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Link Shelf</title>
-	</head>
-	<body class="flex min-h-screen flex-col bg-base-100 text-base-content">
-		<slot />
-	</body>
+  <head>
+    <script is:inline>
+      try {
+        const theme = localStorage.getItem("link-shelf-theme");
+        if (theme === "light" || theme === "dark")
+          document.documentElement.dataset.theme =
+            theme === "light" ? "bumblebee" : "dark";
+      } catch {}
+    </script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="generator" content={Astro.generator} />
+    <title>Link Shelf</title>
+  </head>
+  <body class="flex min-h-screen flex-col bg-base-100 text-base-content">
+    <slot />
+  </body>
 </html>
-
