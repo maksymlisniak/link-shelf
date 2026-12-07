@@ -16,7 +16,7 @@ const { showAccount = true } = Astro.props;
   </a>
   <div class="flex shrink-0 items-center gap-2 sm:gap-3">
     <ThemeSelector client:load />
-    {showAccount && <div class="relative flex h-10 w-10 items-center justify-center">
+    {showAccount && <div class="account-slot relative flex h-10 w-10 items-center justify-center">
       <div
         id="user-menu-placeholder"
         class="skeleton absolute h-8 w-8 rounded-full"
@@ -45,3 +45,7 @@ const { showAccount = true } = Astro.props;
     }
   });
 </script>
+
+<style>
+  .account-slot:not(:has(#user-menu-placeholder)):has(#user-menu:empty) { display: none; }
+</style>
