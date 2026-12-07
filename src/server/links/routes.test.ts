@@ -77,13 +77,11 @@ describe("links endpoints", () => {
         title: "Example",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "scrapes/object",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "scrapes/object",
+    });
     await db
       .insert(scrapeCleanup)
       .values({ key: "scrapes/object", notBefore: 9999999999 });

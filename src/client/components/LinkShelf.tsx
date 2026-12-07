@@ -1,7 +1,7 @@
 import { apiRequest } from "./api";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import EmptyShelf from "./EmptyShelf";
-import Hero from "./Hero";
+
 import LinkCarousel, { type LinkCard } from "./LinkCarousel";
 
 type LinkPage = { items: LinkCard[]; hasMore: boolean };
@@ -146,20 +146,33 @@ const LinkShelf = ({
 
   return (
     <>
-      <Hero onAdd={openAddDialog} />
-      <section className="min-h-[320px] p-5" aria-label="Saved links">
-        <div className="mx-auto mb-5 flex max-w-xl gap-2" role="search">
+      <section className="library" aria-label="Saved links">
+        <div className="library-heading">
+          <div>
+            <p className="library-path">Your library</p>
+            <h1>All links</h1>
+            <p className="library-subtitle">Your saved pages, in one place.</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={openAddDialog}
+          >
+            Save a new link
+          </button>
+        </div>
+        <div className="library-toolbar" role="search">
           <label htmlFor="search-links" className="sr-only">
             Search saved links
           </label>
           <input
             id="search-links"
             type="search"
-            className="input input-bordered w-full"
+            className="input input-bordered w-full library-search"
             maxLength={200}
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search links"
+            placeholder="Search your links…"
           />
         </div>
         {hasLoaded && (
@@ -183,13 +196,13 @@ const LinkShelf = ({
           <div
             role="status"
             aria-label="Loading links"
-            className="flex w-full gap-4 overflow-hidden p-1"
+            className="link-grid"
           >
             {Array.from({ length: 4 }, (_, index) => (
               <div
                 key={index}
                 aria-hidden="true"
-                className="card w-80 shrink-0 overflow-hidden bg-base-100 shadow-sm"
+                className="link-card"
               >
                 <div className="skeleton aspect-video w-full rounded-none" />
                 <div className="card-body gap-3">

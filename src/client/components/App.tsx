@@ -27,25 +27,7 @@ const AuthContent = () => {
   if (!isLoaded)
     return (
       <div role="status" aria-label="Loading Link Shelf">
-        <div className="hero min-h-[50vh] bg-base-200">
-          <div className="hero-content py-16 text-center">
-            <div className="max-w-md">
-              <h1 className="text-5xl font-bold">
-                Your links, all in one place
-              </h1>
-              <p className="py-6">
-                Save interesting links to your shelf and find them again
-                whenever you need them.
-              </p>
-              <div className="skeleton mx-auto h-12 w-40" />
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-4 overflow-hidden p-5">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="skeleton h-64 w-80 shrink-0" />
-          ))}
-        </div>
+        <div className="library" aria-hidden="true" />
         {slow && (
           <div className="px-5 pb-5">
             <p>

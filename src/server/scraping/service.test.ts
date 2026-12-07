@@ -28,16 +28,14 @@ async function createLink(
   } = input;
   const db = getDb(testDb.database);
   const [link] = await db.insert(links).values(value).returning();
-  await db
-    .insert(linkScrapes)
-    .values({
-      linkId: link.id,
-      scrapeStatus,
-      scrapeKey,
-      scrapeLease,
-      scrapeLeaseUntil,
-      scrapeContentKey,
-    });
+  await db.insert(linkScrapes).values({
+    linkId: link.id,
+    scrapeStatus,
+    scrapeKey,
+    scrapeLease,
+    scrapeLeaseUntil,
+    scrapeContentKey,
+  });
   return link;
 }
 const originalFetch = globalThis.fetch;

@@ -224,13 +224,11 @@ export function createLinksService(
             image,
           })
           .returning(),
-        db
-          .insert(linkScrapes)
-          .values({
-            linkId: sql`last_insert_rowid()`,
-            scrapeKey: scrapeKey ?? null,
-            scrapeStatus: scrapeKey ? "pending" : "not_requested",
-          }),
+        db.insert(linkScrapes).values({
+          linkId: sql`last_insert_rowid()`,
+          scrapeKey: scrapeKey ?? null,
+          scrapeStatus: scrapeKey ? "pending" : "not_requested",
+        }),
       ]);
       return {
         ...saved,

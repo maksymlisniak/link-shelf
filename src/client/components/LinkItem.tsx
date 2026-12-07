@@ -70,9 +70,9 @@ const LinkItem = ({
   };
 
   return (
-    <div className="carousel-item">
-      <article className="card w-80 overflow-hidden bg-base-100 shadow-sm">
-        <figure className="aspect-video w-full shrink-0 bg-base-200">
+    <div className="link-grid-item">
+      <article className="link-card">
+        <figure className="link-preview">
           {image && image !== failedImage ? (
             <img
               className="h-full w-full object-cover"
@@ -85,15 +85,15 @@ const LinkItem = ({
             />
           ) : (
             <Link
-              className="h-14 w-14 text-base-content/30"
+              className="h-8 w-8 text-base-content/25"
               strokeWidth={1.5}
               aria-hidden="true"
             />
           )}
         </figure>
-        <div className="card-body gap-2">
+        <div className="link-card-body">
           <p className="text-sm text-base-content/60">{host}</p>
-          <h2 className="card-title">
+          <h2 className="link-card-title">
             <a
               className="link link-hover"
               href={url}
@@ -127,10 +127,10 @@ const LinkItem = ({
               {shareMessage}
             </p>
           )}
-          <div className="card-actions justify-end mt-4">
+          <div className="link-actions">
             <button
               type="button"
-              className="btn btn-sm btn-square btn-outline"
+              className="btn btn-ghost btn-sm btn-square"
               onClick={share}
               aria-label={`Share ${title}`}
               title="Share"
@@ -139,7 +139,7 @@ const LinkItem = ({
             </button>
             <button
               type="button"
-              className="btn btn-sm btn-square btn-outline btn-error"
+              className="btn btn-ghost btn-sm btn-square"
               onClick={onDelete}
               aria-label={`Delete ${title}`}
               title="Delete"
