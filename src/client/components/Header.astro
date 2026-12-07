@@ -1,5 +1,4 @@
 ---
-import logo from "../assets/logo.webp";
 import ThemeSelector from "./ThemeSelector";
 interface Props { showAccount?: boolean }
 const { showAccount = true } = Astro.props;
@@ -12,15 +11,7 @@ const { showAccount = true } = Astro.props;
     class="flex min-w-0 shrink items-center gap-2 font-semibold text-sm tracking-tight"
     aria-label="LinkShelf home"
   >
-    <span class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#4637d4]">
-      <img
-        src={logo.src}
-        width="40"
-        height="40"
-        alt=""
-        class="h-full w-full scale-110"
-      />
-    </span>
+    <img src="/favicon.svg" width="32" height="32" alt="" class="h-8 w-8 shrink-0" />
     <span class="truncate whitespace-nowrap">LinkShelf</span>
   </a>
   <div class="flex shrink-0 items-center gap-2 sm:gap-3">
