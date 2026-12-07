@@ -86,7 +86,7 @@
       },
       "upload_source_maps": true,
       "vars": {
-        "AI_DAILY_REQUEST_LIMIT": "5",
+        "AI_DAILY_REQUEST_LIMIT": "50",
         "ENVIRONMENT": "production",
         "FIRECRAWL_MAX_CONCURRENCY": "2",
         "FIRECRAWL_REQUESTS_PER_MINUTE": "10",

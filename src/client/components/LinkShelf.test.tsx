@@ -98,13 +98,17 @@ describe("LinkShelf", () => {
   it("shows compact AI insights and opens the full summary", async () => {
     links = [{ ...card(1), aiSummary: "A useful summary", aiKeyPoints: ["First point"], readingMinutes: 3, tags: ["one", "two", "three"] }];
     const ui = dom.render(<LinkShelf getToken={getToken} />);
-    const user = dom.userEvent.setup();
+    const user = dom.userEvent.setup({ document: dom.document });
     expect((await ui.findAllByText("A useful summary")).length).toBeGreaterThan(0);
     expect(ui.getByText("one · two · +1")).toBeTruthy();
     await user.click(ui.getByRole("button", { name: "View AI summary for Link 1" }));
     const dialog = ui.getByRole("dialog", { name: "Link 1" });
     expect(dom.within(dialog).getByText("First point")).toBeTruthy();
     expect(dom.within(dialog).getByText("three")).toBeTruthy();
+    const original = dom.within(dialog).getByRole("link", { name: "Open original page" });
+    expect(original.getAttribute("href")).toBe("https://example.com/1");
+    expect(original.getAttribute("target")).toBe("_blank");
+    expect(original.getAttribute("rel")).toContain("noopener");
     await user.click(dom.within(dialog).getByRole("button", { name: "Close summary" }));
     expect(ui.queryByRole("dialog", { name: "Link 1" })).toBeNull();
   });

@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { Plus } from "lucide-react";
 import EmptyShelf from "./EmptyShelf";
 
 import LinkCarousel, { type LinkCard } from "./LinkCarousel";
@@ -154,14 +155,15 @@ const LinkShelf = ({
             <h1>All links</h1>
             <p className="library-subtitle">Your saved pages, in one place.</p>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={openAddDialog}
-          >
-            Save a new link
-          </button>
         </div>
+        <button
+          type="button"
+          className="btn btn-primary library-add-floating"
+          onClick={openAddDialog}
+        >
+          <Plus size={18} aria-hidden="true" />
+          Save a new link
+        </button>
         <div className="library-toolbar" role="search">
           <label htmlFor="search-links" className="sr-only">
             Search saved links

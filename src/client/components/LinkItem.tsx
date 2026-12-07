@@ -129,7 +129,7 @@ const LinkItem = ({
             </p>
           )}
           {aiSummary && (
-            <LinkInsights title={title} description={description} summary={aiSummary} keyPoints={aiKeyPoints} readingMinutes={readingMinutes} tags={tags} />
+            <LinkInsights title={title} url={url} description={description} summary={aiSummary} keyPoints={aiKeyPoints} readingMinutes={readingMinutes} tags={tags} />
           )}
                   {shareMessage && (
             <p role="status" className="text-sm">

@@ -23,7 +23,7 @@ describe("background enrichment", () => {
     const bucket = { get: async () => ({ text: async () => "Page content" }) } as unknown as R2Bucket;
     await processPendingEnrichments({ DB: testDb.database, SCRAPE_CONTENT: bucket, AI: { run } });
     const saved = await db.select().from(linkEnrichments).where(eq(linkEnrichments.linkId, link.id)).get();
-    expect(saved).toMatchObject({ status: "complete", summary: "Summary", keyPoints: ["Point"], readingMinutes: 1, promptVersion: "1" });
+    expect(saved).toMatchObject({ status: "complete", summary: "Summary", keyPoints: ["Point"], readingMinutes: 1, promptVersion: "2" });
     expect(await db.select().from(linkTags)).toHaveLength(2);
     expect(await db.select().from(tags).where(eq(tags.userId, "alice"))).toHaveLength(2);
     expect(JSON.stringify(run.mock.calls)).not.toContain("Private");

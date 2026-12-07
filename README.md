@@ -1,14 +1,12 @@
 # Link Shelf
 
-A small app for saving, browsing, sharing, and deleting links. It fetches page metadata when available and uses the hostname when it cannot read the page.
+A personal library for saving, searching, sharing, and exporting links. Links are private to each user. Background jobs extract page metadata and Markdown, then generate an AI summary, key points, reading time, and tags.
 
-Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Cloudflare Workers, D1, Queues and R2, Firecrawl, Drizzle ORM, and Zod.
+Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Workers AI, Firecrawl, Drizzle ORM, and Zod.
 
 ## Local development
 
-Requires Bun and Node.js 22.23.4 or newer.
-
-Set `FIRECRAWL_API_KEY` in `.dev.vars` for background page scraping. Local Wrangler uses local D1, Queues and R2; the Firecrawl request itself uses the external service.
+Requires Bun and Node.js 22.23.4 or newer. Set `PUBLIC_CLERK_PUBLISHABLE_KEY` in `.env`, and set `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, and `FIRECRAWL_API_KEY` in `.dev.vars`. Use keys from the same Clerk environment; keep secret keys out of Git.
 
 ```sh
 bun install
@@ -18,35 +16,40 @@ bun run --bun astro dev --background
 bun run worker
 ```
 
-Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. Stop the Worker with `Ctrl+C`; manage Astro with:
+Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. Stop the Worker with `Ctrl+C`; manage Astro with `bun run --bun astro dev status`, `logs`, or `stop`.
 
-```sh
-bun run --bun astro dev status
-bun run --bun astro dev logs
-bun run --bun astro dev stop
-```
+Wrangler uses local D1, Queues and R2; Firecrawl and Workers AI use remote services. Cron does not run automatically locally: use `/cdn-cgi/local/explorer` on the Worker to trigger recovery jobs.
 
-## Background scraping
+## Background processing
 
-Saved links are queued for Firecrawl to extract page metadata and Markdown. Metadata and scraping status are stored in D1; Markdown is stored in a private R2 bucket. Temporary failures are retried automatically with increasing delays, and a scheduled task recovers pending jobs and cleans up unused R2 objects. The D1-backed limiter defaults to 2 concurrent Firecrawl requests and 10 requests per minute; configure `FIRECRAWL_MAX_CONCURRENCY` and `FIRECRAWL_REQUESTS_PER_MINUTE` in `wrangler.jsonc`. These limits apply per D1 database, so other environments or applications sharing the same Firecrawl team must be budgeted separately.
+Saving a link queues Firecrawl to extract metadata and Markdown. Metadata and job state live in D1; Markdown is stored in a private R2 bucket. A separate queue starts Workers AI enrichment. Failed jobs retry, and a scheduled task recovers pending work and cleans up unused objects. AI results may be incomplete or inaccurate.
 
-After scraping, a separate enrichment queue triggers Workers AI to generate a summary, key points and tags, reusing the user's existing tags where appropriate. D1 tracks pending work; scheduled recovery requeues missed jobs and jobs deferred until the next UTC day. Transient errors are retried up to five times. Each request includes at most 12,000 characters of Markdown. `AI_DAILY_REQUEST_LIMIT` in `wrangler.jsonc` limits attempts per UTC day per D1 database (default 5). Workers AI usage is shared across the Cloudflare account; this application-level request limit does not guarantee that the account stays within the free allowance.
+## Application limits
 
-Wrangler does not run cron schedules automatically during local development. To recover deferred jobs locally, open `/cdn-cgi/local/explorer` on the Worker and invoke its Cron Trigger after the job becomes eligible.
+| Area | Limit |
+| --- | --- |
+| Save requests | 10 attempts per user per 60 seconds; approximate per Cloudflare location |
+| Incoming JSON / URL | 8 KiB per body; 2,048 characters per URL |
+| Page metadata fetch | 10 seconds, up to 5 redirects and 1 MiB of HTML |
+| Pagination / export | Up to 100 links per page / 10,000 links per export |
+| Firecrawl | 2 concurrent requests and 10 requests per minute per D1 database; configurable in `wrangler.jsonc` |
+| AI enrichment | 50 attempts per UTC day per D1 database, locally and in production; configurable with `AI_DAILY_REQUEST_LIMIT` |
+| AI input / output | First 12,000 Markdown characters; maximum 512 output tokens |
+| AI retries | Up to 5 processing attempts; temporary failures use increasing delays |
+
+Limits per D1 database do not cover other applications or environments sharing the same Firecrawl or Cloudflare account. The AI request limit does not guarantee staying within the Workers AI free allowance. Cloudflare, Firecrawl, and Clerk also impose their own plan limits.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | Worker health check |
-| `GET` | `/api/links?page=1&limit=20` | List links; maximum limit is 100 |
-| `GET` | `/api/links/export` | Download up to 10,000 saved links as bookmarks HTML |
-| `POST` | `/api/links` | Save a link; JSON body: `{"url":"https://example.com"}` |
+| `GET` | `/api/links?page=1&limit=20` | List and search links (`q`) |
+| `GET` | `/api/links/export` | Download bookmarks HTML |
+| `POST` | `/api/links` | Save a link: `{"url":"https://example.com"}` |
 | `DELETE` | `/api/links/:id` | Delete a link |
 
-Link endpoints require a Clerk session token. Links are private to the authenticated user. The server fetches submitted URLs to extract metadata.
-
-Saving links is limited to 10 attempts per user per 60 seconds; Cloudflare enforces this approximately per location and returns `429` when the limit is exceeded. Request bodies are limited to 8 KB (`413` if exceeded), and URLs to 2048 characters (`400` if exceeded).
+Link endpoints require a Clerk session token and are scoped to the authenticated user.
 
 ## Checks and deployment
 
@@ -60,6 +63,4 @@ bun run dryrun:prod      # build and check the production Worker
 bun run deploy:prod      # build and deploy to production
 ```
 
-Production Worker logs are available in Cloudflare under **Workers & Pages → link-shelf-production → Observability**. Live logs: `bunx wrangler tail --env production`.
-
-Before deploying scraping, create the production R2 bucket and queues named in `wrangler.jsonc`, set `FIRECRAWL_API_KEY` as a Worker secret, and apply the D1 migration. Configure and monitor the dead-letter queue for failed messages.
+Before deploying, create the R2 bucket and queues specified in `wrangler.jsonc`, configure the required Clerk and Firecrawl keys, and apply pending D1 migrations. Production logs are in Cloudflare Workers Observability; live logs: `bunx wrangler tail --env production`.

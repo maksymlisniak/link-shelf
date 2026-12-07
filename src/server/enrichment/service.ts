@@ -1,8 +1,9 @@
 import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { getDb } from "../db/db";
-import { linkEnrichments, links, tags } from "../db/schema";
+import { linkEnrichments, links } from "../db/schema";
 import { generateEnrichment } from "./generate";
+import { ZodError } from "zod";
 
 export type EnrichmentJob = { kind: "enrichment"; linkId: number; userId: string; contentKey: string };
 type Env = { DB: D1Database; SCRAPE_CONTENT: R2Bucket; AI?: { run(model: string, input: unknown): Promise<unknown> }; AI_DAILY_REQUEST_LIMIT?: string };
@@ -37,7 +38,6 @@ export async function processEnrichment(job: EnrichmentJob, env: Env): Promise<n
     const object = await env.SCRAPE_CONTENT.get(job.contentKey);
     if (!object) throw new Error("Scraped content unavailable");
     const markdown = await object.text();
-    const existing = await db.select({ name: tags.name }).from(tags).where(eq(tags.userId, job.userId)).limit(100);
     const configured = env.AI_DAILY_REQUEST_LIMIT;
     const limit = configured && /^[1-9]\d*$/.test(configured) && Number.isSafeInteger(Number(configured)) ? Number(configured) : 5;
     const day = new Date().toISOString().slice(0, 10);
@@ -51,7 +51,7 @@ export async function processEnrichment(job: EnrichmentJob, env: Env): Promise<n
     phase = "ai";
     let timer: ReturnType<typeof setTimeout> | undefined;
     const result = await Promise.race([
-      generateEnrichment(markdown, existing.map((tag) => tag.name), env.AI),
+      generateEnrichment(markdown, [], env.AI),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("AI timeout")), 240000); }),
     ]).finally(() => clearTimeout(timer));
     phase = "persistence";
@@ -66,11 +66,13 @@ export async function processEnrichment(job: EnrichmentJob, env: Env): Promise<n
     statements.push(env.DB.prepare(`UPDATE link_enrichments SET status = 'complete', summary = ?, key_points = ?, reading_minutes = ?, prompt_version = ?, lease = NULL, lease_until = NULL, retry_at = NULL WHERE link_id = ? AND content_key = ? AND lease = ? AND lease_until >= unixepoch()`).bind(result.summary, JSON.stringify(result.keyPoints), result.readingMinutes, result.promptVersion, ...fence));
     await env.DB.batch(statements);
     return null;
-  } catch {
+  } catch (error) {
     const delay = Math.min(60 * 2 ** Math.min(claimed.attempts, 8), 21600);
     const retryable = claimed.attempts + 1 < 5;
     await db.update(linkEnrichments).set({ lease: null, leaseUntil: null, status: retryable ? "pending" : "failed", attempts: claimed.attempts + 1, retryAt: retryable ? now() + delay : null }).where(owned);
-    console.error({ event: "ai_enrichment_failed", phase, retryable });
+    const category = error instanceof ZodError ? "invalid_response" : error instanceof SyntaxError ? "invalid_json" : "processing_error";
+    const providerCode = error instanceof Error ? error.message.match(/^\d{3,5}(?=:)/)?.[0] : undefined;
+    console.error({ event: "ai_enrichment_failed", phase, category, providerCode, retryable });
     return retryable ? delay : null;
   }
 }
