@@ -2,7 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
 import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
-import { links, linkScrapes, linkEnrichments, linkTags, tags } from "../db/schema";
+import { links, linkScrapes, linkEnrichments, linkTags, tags, scrapeCleanup } from "../db/schema";
 import { parsePublicUrl } from "./public-url";
 
 const MAX_HTML_BYTES = 1024 * 1024;
@@ -273,10 +273,23 @@ export function createLinksService(
       };
     },
     async delete(id: number) {
-      const deleted = await getDb(database)
-        .delete(links)
-        .where(and(eq(links.id, id), eq(links.userId, userId)))
-        .returning({ id: links.id });
+      const db = getDb(database);
+      const condition = and(eq(links.id, id), eq(links.userId, userId));
+      // The cleanup record and deletion must commit together.
+      const [, deleted] = await db.batch([
+        db.insert(scrapeCleanup).select(
+          db.select({
+            key: linkScrapes.scrapeContentKey,
+            notBefore: sql<number>`unixepoch()`.as("not_before"),
+          }).from(links)
+            .innerJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
+            .where(and(condition, sql`${linkScrapes.scrapeContentKey} IS NOT NULL`)),
+        ).onConflictDoUpdate({
+          target: scrapeCleanup.key,
+          set: { notBefore: sql`unixepoch()` },
+        }),
+        db.delete(links).where(condition).returning({ id: links.id }),
+      ]);
       return deleted.length > 0;
     },
   };

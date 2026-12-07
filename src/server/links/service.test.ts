@@ -29,6 +29,28 @@ describe("links service", () => {
     expect(await getDb(testDb.database).select().from(links)).toHaveLength(0);
   });
 
+  it("queues cleanup only when the owner deletes a link", async () => {
+    const alice = createLinksService(testDb.database, "alice", async () => htmlResponse("ok"));
+    const bob = createLinksService(testDb.database, "bob");
+    const saved = await alice.save("https://example.com", "job");
+    await testDb.database.prepare("UPDATE link_scrapes SET scrape_content_key = ? WHERE link_id = ?").bind("content-key", saved.id).run();
+    expect(await bob.delete(saved.id)).toBe(false);
+    expect(await testDb.database.prepare("SELECT * FROM scrape_cleanup").all()).toMatchObject({ results: [] });
+    expect(await alice.delete(saved.id)).toBe(true);
+    expect(await testDb.database.prepare("SELECT key FROM scrape_cleanup").first()).toEqual({ key: "content-key" });
+    expect(await alice.delete(saved.id)).toBe(false);
+  });
+
+  it("rolls back cleanup when deletion fails", async () => {
+    const service = createLinksService(testDb.database, "alice", async () => htmlResponse("ok"));
+    const saved = await service.save("https://example.com", "job");
+    await testDb.database.prepare("UPDATE link_scrapes SET scrape_content_key = ? WHERE link_id = ?").bind("content-key", saved.id).run();
+    await testDb.database.prepare("CREATE TRIGGER reject_delete BEFORE DELETE ON links BEGIN SELECT RAISE(ABORT, 'delete unavailable'); END").run();
+    await expect(service.delete(saved.id)).rejects.toThrow();
+    expect(await testDb.database.prepare("SELECT id FROM links WHERE id = ?").bind(saved.id).first()).toBeTruthy();
+    expect(await testDb.database.prepare("SELECT * FROM scrape_cleanup").all()).toMatchObject({ results: [] });
+  });
+
   it("validates each redirect and uses one timeout for the chain", async () => {
     const calls: string[] = [];
     const signals: (AbortSignal | null | undefined)[] = [];

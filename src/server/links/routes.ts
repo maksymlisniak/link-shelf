@@ -4,9 +4,6 @@ import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
 import { InvalidPublicUrlError } from "./public-url";
 import { renderBookmarks } from "./bookmarks";
-import { getDb } from "../db/db";
-import { links, linkScrapes, scrapeCleanup } from "../db/schema";
-import { and, eq, sql } from "drizzle-orm";
 
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -160,34 +157,9 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.delete("/:id", async (c) => {
     const result = positiveInteger.safeParse(c.req.param("id"));
     if (!result.success) return c.json({ error: "Invalid link ID" }, 400);
-    const db = getDb(c.env.DB);
-    const condition = and(
-      eq(links.id, result.data),
-      eq(links.userId, c.get("userId")),
-    );
-    // Persist cleanup and delete atomically, so R2 outages cannot lose the cleanup job.
-    const [, deleted] = await db.batch([
-      db
-        .insert(scrapeCleanup)
-        .select(
-          db
-            .select({
-              key: linkScrapes.scrapeContentKey,
-              notBefore: sql<number>`unixepoch()`.as("not_before"),
-            })
-            .from(links)
-            .innerJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
-            .where(
-              and(condition, sql`${linkScrapes.scrapeContentKey} IS NOT NULL`),
-            ),
-        )
-        .onConflictDoUpdate({
-          target: scrapeCleanup.key,
-          set: { notBefore: sql`unixepoch()` },
-        }),
-      db.delete(links).where(condition).returning({ id: links.id }),
-    ]);
-    if (!deleted.length) return c.json({ error: "Link not found" }, 404);
+    const deleted = await createLinksService(c.env.DB, c.get("userId"), fetchPage)
+      .delete(result.data);
+    if (!deleted) return c.json({ error: "Link not found" }, 404);
     return c.body(null, 204);
   });
 
