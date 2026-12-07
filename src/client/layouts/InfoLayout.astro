@@ -1,0 +1,17 @@
+---
+import Layout from "./Layout.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+interface Props { title: string; description: string }
+const { title, description } = Astro.props;
+---
+<Layout title={`${title} · LinkShelf`}>
+  <Header showAccount={false} />
+  <main class="info-page flex-1">
+    <a class="info-back" href="/">← Back to library</a>
+    <h1>{title}</h1>
+    <p class="info-intro">{description}</p>
+    <div class="info-content"><slot /></div>
+  </main>
+  <Footer />
+</Layout>

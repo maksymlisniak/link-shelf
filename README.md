@@ -64,3 +64,7 @@ bun run deploy:prod      # build and deploy to production
 ```
 
 Before deploying, create the R2 bucket and queues specified in `wrangler.jsonc`, configure the required Clerk and Firecrawl keys, and apply pending D1 migrations. Production logs are in Cloudflare Workers Observability; live logs: `bunx wrangler tail --env production`.
+
+## License
+
+This project is available under the [MIT License](LICENSE).

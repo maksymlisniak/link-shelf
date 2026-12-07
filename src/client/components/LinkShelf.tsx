@@ -13,6 +13,7 @@ const LinkShelf = ({
   getToken: () => Promise<string | null>;
 }) => {
   const addDialog = useRef<HTMLDialogElement>(null);
+  const floatingButton = useRef<HTMLButtonElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<LinkCard[]>([]);
@@ -29,6 +30,27 @@ const LinkShelf = ({
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<LinkCard | null>(null);
+
+  useEffect(() => {
+    const footer = document.querySelector<HTMLElement>(".site-footer");
+    const button = floatingButton.current;
+    if (!footer || !button) return;
+
+    const updatePosition = () => {
+      const footerOverlap = window.innerHeight - footer.getBoundingClientRect().top + 16;
+      button.style.setProperty("--footer-offset", `${Math.max(0, footerOverlap)}px`);
+    };
+    updatePosition();
+    window.addEventListener("scroll", updatePosition, { passive: true });
+    window.addEventListener("resize", updatePosition);
+    const observer = new ResizeObserver(updatePosition);
+    observer.observe(footer);
+    return () => {
+      window.removeEventListener("scroll", updatePosition);
+      window.removeEventListener("resize", updatePosition);
+      observer.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (loading || !items.some((item) => item.scrapeStatus === "pending" || item.enrichmentStatus === "pending"))
@@ -158,11 +180,12 @@ const LinkShelf = ({
         </div>
         <button
           type="button"
+          ref={floatingButton}
           className="btn btn-primary library-add-floating"
           onClick={openAddDialog}
         >
           <Plus size={18} aria-hidden="true" />
-          Save a new link
+          <span className="library-add-floating-label">Save a new link</span>
         </button>
         <div className="library-toolbar" role="search">
           <label htmlFor="search-links" className="sr-only">

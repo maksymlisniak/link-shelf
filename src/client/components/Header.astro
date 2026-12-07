@@ -1,6 +1,8 @@
 ---
 import logo from "../assets/logo.webp";
 import ThemeSelector from "./ThemeSelector";
+interface Props { showAccount?: boolean }
+const { showAccount = true } = Astro.props;
 ---
 
 <header class="app-header flex items-center justify-between gap-4 px-5">
@@ -8,7 +10,7 @@ import ThemeSelector from "./ThemeSelector";
     href="/"
     id="home-link"
     class="flex min-w-0 shrink items-center gap-2 font-semibold text-sm tracking-tight"
-    aria-label="Link Shelf home"
+    aria-label="LinkShelf home"
   >
     <span class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#4637d4]">
       <img
@@ -19,11 +21,11 @@ import ThemeSelector from "./ThemeSelector";
         class="h-full w-full scale-110"
       />
     </span>
-    <span class="truncate whitespace-nowrap">Link Shelf</span>
+    <span class="truncate whitespace-nowrap">LinkShelf</span>
   </a>
   <div class="flex shrink-0 items-center gap-2 sm:gap-3">
     <ThemeSelector client:load />
-    <div class="relative flex h-10 w-10 items-center justify-center">
+    {showAccount && <div class="relative flex h-10 w-10 items-center justify-center">
       <div
         id="user-menu-placeholder"
         class="skeleton absolute h-8 w-8 rounded-full"
@@ -33,7 +35,7 @@ import ThemeSelector from "./ThemeSelector";
         id="user-menu"
         class="relative flex items-center justify-center leading-none"
       ></div>
-    </div>
+    </div>}
   </div>
 </header>
 <script>
