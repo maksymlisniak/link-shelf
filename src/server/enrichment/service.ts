@@ -7,19 +7,7 @@ import { ZodError } from "zod";
 
 export type EnrichmentJob = { kind: "enrichment"; linkId: number; userId: string; contentKey: string };
 type Env = { DB: D1Database; SCRAPE_CONTENT: R2Bucket; AI?: { run(model: string, input: unknown): Promise<unknown> }; AI_DAILY_REQUEST_LIMIT?: string };
-type Queue = { send(job: EnrichmentJob): Promise<void> };
 const now = () => Math.floor(Date.now() / 1000);
-
-export async function recoverPendingEnrichments(env: { DB: D1Database; ENRICH_QUEUE: Queue }) {
-  const db = getDb(env.DB);
-  await db.run(sql`INSERT INTO link_enrichments (link_id, content_key) SELECT link_id, scrape_content_key FROM link_scrapes WHERE scrape_status = 'complete' AND scrape_content_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM link_enrichments WHERE link_enrichments.link_id = link_scrapes.link_id)`);
-  const time = now();
-  const pending = await db.select({ linkId: links.id, userId: links.userId, contentKey: linkEnrichments.contentKey }).from(linkEnrichments)
-    .innerJoin(links, eq(links.id, linkEnrichments.linkId))
-    .where(and(eq(linkEnrichments.status, "pending"), or(isNull(linkEnrichments.leaseUntil), lt(linkEnrichments.leaseUntil, time)), or(isNull(linkEnrichments.retryAt), lte(linkEnrichments.retryAt, time))))
-    .orderBy(links.createdAt, links.id).limit(100);
-  for (const job of pending) await env.ENRICH_QUEUE.send({ kind: "enrichment", ...job });
-}
 
 // A delay means the queue should redeliver; null means the message is complete.
 export async function processEnrichment(job: EnrichmentJob, env: Env): Promise<number | null> {

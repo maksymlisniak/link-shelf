@@ -9,6 +9,7 @@ import {
 } from "../db/schema";
 import { scrapePage, ScrapeError } from "./firecrawl";
 import type { EnrichmentJob } from "../enrichment/service";
+import { dispatchEnrichment } from "../enrichment/dispatch";
 
 export type ScrapeJob = { linkId: number; userId: string; key: string };
 const LEASE_SECONDS = 120;
@@ -231,15 +232,7 @@ export async function processScrape(
           ),
         ),
     ]);
-    await db.run(sql`INSERT INTO link_enrichments (link_id, content_key) SELECT link_id, scrape_content_key FROM link_scrapes WHERE link_id = ${job.linkId} AND scrape_content_key = ${contentKey} ON CONFLICT(link_id) DO NOTHING`);
-    if (env.ENRICH_QUEUE) {
-      try {
-        const pending = await db.get(sql`SELECT link_id FROM link_enrichments WHERE link_id = ${job.linkId} AND content_key = ${contentKey} AND status = 'pending'`);
-        if (pending) await env.ENRICH_QUEUE.send({ kind: "enrichment", linkId: job.linkId, userId: job.userId, contentKey });
-      } catch {
-        console.error({ event: "ai_enrichment_enqueue_failed" });
-      }
-    }
+    await dispatchEnrichment(env, { linkId: job.linkId, userId: job.userId, contentKey });
   } catch (error) {
     const permanent = error instanceof ScrapeError && !error.retryable;
     const delay = Math.min(

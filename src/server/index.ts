@@ -12,7 +12,8 @@ import {
   recoverPendingScrapes,
   type ScrapeJob,
 } from "./scraping/service";
-import { processEnrichment, recoverPendingEnrichments, type EnrichmentJob } from "./enrichment/service";
+import { processEnrichment, type EnrichmentJob } from "./enrichment/service";
+import { recoverPendingEnrichments } from "./enrichment/dispatch";
 import type { MessageBatch } from "@cloudflare/workers-types";
 // import { protectStaging } from "./middleware/auth";
 const app = new Hono<AppEnv>();

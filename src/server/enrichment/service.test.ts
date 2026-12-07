@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { useTestDatabase } from "../../../test/database";
 import { getDb } from "../db/db";
 import { linkEnrichments, links, linkScrapes, linkTags, tags } from "../db/schema";
-import { processEnrichment, recoverPendingEnrichments, type EnrichmentJob } from "./service";
+import { processEnrichment, type EnrichmentJob } from "./service";
+import { dispatchEnrichment, recoverPendingEnrichments } from "./dispatch";
 
 async function processPendingEnrichments(env: Parameters<typeof processEnrichment>[1]) {
   const jobs: EnrichmentJob[] = [];
@@ -14,6 +15,55 @@ async function processPendingEnrichments(env: Parameters<typeof processEnrichmen
 
 const testDb = useTestDatabase();
 describe("background enrichment", () => {
+  it("recovers after enqueue failure and respects retry and lease times", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db.insert(links).values({ userId: "alice", url: "https://example.com", title: "Example", host: "example.com" }).returning();
+    await db.insert(linkScrapes).values({ linkId: link.id, scrapeStatus: "complete", scrapeContentKey: "content" });
+    const job = { linkId: link.id, userId: "alice", contentKey: "content" };
+    await dispatchEnrichment({ DB: testDb.database, ENRICH_QUEUE: { send: async () => { throw new Error("offline"); } } }, job);
+    expect(await db.select().from(linkEnrichments)).toMatchObject([{ status: "pending", contentKey: "content" }]);
+    const sent: EnrichmentJob[] = [];
+    const recovery = { DB: testDb.database, ENRICH_QUEUE: { send: async (item: EnrichmentJob) => { sent.push(item); } } };
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    await db.update(linkEnrichments).set({ leaseUntil: future }).where(eq(linkEnrichments.linkId, link.id));
+    await recoverPendingEnrichments(recovery);
+    expect(sent).toHaveLength(0);
+    await db.update(linkEnrichments).set({ leaseUntil: 0, retryAt: future }).where(eq(linkEnrichments.linkId, link.id));
+    await recoverPendingEnrichments(recovery);
+    expect(sent).toHaveLength(0);
+    await db.update(linkEnrichments).set({ retryAt: 0 }).where(eq(linkEnrichments.linkId, link.id));
+    await recoverPendingEnrichments(recovery);
+    await recoverPendingEnrichments(recovery);
+    expect(sent).toEqual([{ kind: "enrichment", ...job }, { kind: "enrichment", ...job }]);
+    expect(await db.select().from(linkEnrichments)).toHaveLength(1);
+  });
+
+  it("does not dispatch content from a scrape that lost ownership", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db.insert(links).values({ userId: "alice", url: "https://example.com", title: "Example", host: "example.com" }).returning();
+    await db.insert(linkScrapes).values({ linkId: link.id, scrapeStatus: "complete", scrapeContentKey: "winning-content" });
+    const send = mock(async () => {});
+    await dispatchEnrichment({ DB: testDb.database, ENRICH_QUEUE: { send } }, { linkId: link.id, userId: "alice", contentKey: "stale-content" });
+    expect(send).not.toHaveBeenCalled();
+    expect(await db.select().from(linkEnrichments)).toHaveLength(0);
+  });
+
+  it("does not persist results after losing an enrichment lease", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db.insert(links).values({ userId: "alice", url: "https://example.com", title: "Example", host: "example.com" }).returning();
+    await db.insert(linkEnrichments).values({ linkId: link.id, contentKey: "content" });
+    const bucket = { get: async () => ({ text: async () => "Page content" }) } as unknown as R2Bucket;
+    await processEnrichment({ kind: "enrichment", linkId: link.id, userId: "alice", contentKey: "content" }, {
+      DB: testDb.database, SCRAPE_CONTENT: bucket,
+      AI: { run: async () => {
+        await db.update(linkEnrichments).set({ lease: "new-owner" }).where(eq(linkEnrichments.linkId, link.id));
+        return { response: { summary: "Stale", keyPoints: [], tags: ["Stale"] } };
+      } },
+    });
+    expect(await db.select().from(linkEnrichments)).toMatchObject([{ status: "pending", lease: "new-owner", summary: null }]);
+    expect(await db.select().from(tags)).toHaveLength(0);
+  });
+
   it("stores results and reuses tags within the owner account", async () => {
     const db = getDb(testDb.database);
     const [link] = await db.insert(links).values({ userId: "alice", url: "https://example.com", title: "Example", host: "example.com" }).returning();
