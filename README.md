@@ -1,4 +1,4 @@
-# Link Shelf
+# LinkShelf
 
 A personal library for saving, searching, sharing, and exporting links. Links are private to each user. Background jobs extract page metadata and Markdown, then generate an AI summary, key points, reading time, and tags.
 
@@ -24,6 +24,10 @@ Wrangler uses local D1, Queues and R2; Firecrawl and Workers AI use remote servi
 
 Saving a link queues Firecrawl to extract metadata and Markdown. Metadata and job state live in D1; Markdown is stored in a private R2 bucket. A separate queue starts Workers AI enrichment. Failed jobs retry, and a scheduled task recovers pending work and cleans up unused objects. AI results may be incomplete or inaccurate.
 
+## Search
+
+Search matches words and word prefixes across the URL, title, host, description, AI summary, key points, and tags. Results are limited to the signed-in user's links. Search updates as you type; full page content and semantic similarity are not searched.
+
 ## Application limits
 
 | Area | Limit |
@@ -34,7 +38,7 @@ Saving a link queues Firecrawl to extract metadata and Markdown. Metadata and jo
 | Pagination / export | Up to 100 links per page / 10,000 links per export |
 | Firecrawl | 2 concurrent requests and 10 requests per minute per D1 database; configurable in `wrangler.jsonc` |
 | AI enrichment | 50 attempts per UTC day per D1 database, locally and in production; configurable with `AI_DAILY_REQUEST_LIMIT` |
-| AI input / output | First 12,000 Markdown characters; maximum 512 output tokens |
+| AI input / output | First 12,000 Markdown characters; maximum 768 output tokens |
 | AI retries | Up to 5 processing attempts; temporary failures use increasing delays |
 
 Limits per D1 database do not cover other applications or environments sharing the same Firecrawl or Cloudflare account. The AI request limit does not guarantee staying within the Workers AI free allowance. Cloudflare, Firecrawl, and Clerk also impose their own plan limits.
