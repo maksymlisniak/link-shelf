@@ -1,4 +1,6 @@
-# LinkShelf
+# Saved Curiosity
+
+Live site: https://saved-curiosity.maxlisniak.com
 
 A personal library for saving, searching, sharing, and exporting links. Links are private to each user. Background jobs extract page metadata and Markdown, then generate an AI summary, key points, reading time, and tags.
 
