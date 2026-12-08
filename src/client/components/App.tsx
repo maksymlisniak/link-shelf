@@ -31,7 +31,7 @@ const AuthContent = () => {
   }, [isLoaded, isSignedIn]);
   if (!isLoaded)
     return (
-      <div role="status" aria-label="Loading LinkShelf">
+      <div role="status" aria-label="Loading BookmarkLoom">
         <div className="library" aria-hidden="true" />
         {slow && (
           <div className="px-5 pb-5">
