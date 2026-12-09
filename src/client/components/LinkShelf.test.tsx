@@ -152,7 +152,7 @@ describe("LinkShelf", () => {
       },
     ) as unknown as typeof fetch;
     const ui = dom.render(<LinkShelf getToken={getToken} />);
-    await ui.findByText("Preparing page content…");
+    await ui.findByText("Preparing page details…");
     await act(async () => {
       await Bun.sleep(5100);
     });
@@ -173,7 +173,7 @@ describe("LinkShelf", () => {
       );
     });
     await ui.findByText("Ready link");
-    expect(ui.queryByText("Preparing page content…")).toBeNull();
+    expect(ui.queryByText("Preparing page details…")).toBeNull();
   }, 16000);
 
   it("ignores an older search response after a newer search completes", async () => {

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { useTestDatabase } from "../../../test/database";
 import { createLinksRoutes } from "./routes";
@@ -15,19 +15,12 @@ import {
 } from "../db/schema";
 
 const testDb = useTestDatabase();
-const fetchPage = async () =>
-  new Response(
-    '<title>Example</title><meta name="description" content="A link">',
-    {
-      headers: { "content-type": "text/html" },
-    },
-  );
 const app = new Hono<AppEnv>()
   .use("*", async (c, next) => {
     c.set("userId", "user_test");
     await next();
   })
-  .route("/api/links", createLinksRoutes(fetchPage));
+  .route("/api/links", createLinksRoutes());
 const bindings = {
   SCRAPE_QUEUE: { send: async () => {} },
   SCRAPE_CONTENT: { delete: async () => {} },
@@ -249,42 +242,9 @@ describe("links endpoints", () => {
     expect(html).not.toContain("private.example.com");
     expect(html).not.toContain("<script>");
   });
-  it("logs a safe reason for a failed page fetch", async () => {
-    const log = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const testApp = new Hono<AppEnv>()
-        .use("*", async (c, next) => {
-          c.set("userId", "private-user");
-          await next();
-        })
-        .route(
-          "/api/links",
-          createLinksRoutes(async () => new Response(null, { status: 404 })),
-        );
-      const response = await testApp.request(
-        "/api/links",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            url: "https://example.com/private?token=secret",
-          }),
-        },
-        { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: allowSaves },
-      );
-      expect(response.status).toBe(502);
-      expect(log).toHaveBeenCalledWith({
-        event: "link_save_failed",
-        reason: "page_not_found",
-      });
-      expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
-      expect(JSON.stringify(log.mock.calls)).not.toContain("private-user");
-    } finally {
-      log.mockRestore();
-    }
-  });
-  it("limits save attempts per authenticated user before fetching", async () => {
+  it("limits save attempts per authenticated user", async () => {
     const counts = new Map<string, number>();
-    let fetches = 0;
+    let enqueued = 0;
     const limiter = {
       limit: async ({ key }: { key: string }) => {
         const count = (counts.get(key) ?? 0) + 1;
@@ -297,13 +257,7 @@ describe("links endpoints", () => {
         c.set("userId", c.req.header("test-user") ?? "alice");
         await next();
       })
-      .route(
-        "/api/links",
-        createLinksRoutes(async () => {
-          fetches++;
-          return new Response("ok");
-        }),
-      );
+      .route("/api/links", createLinksRoutes());
     const save = (user: string) =>
       testApp.request(
         "/api/links",
@@ -312,7 +266,16 @@ describe("links endpoints", () => {
           headers: { "test-user": user },
           body: JSON.stringify({ url: "https://example.com" }),
         },
-        { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: limiter },
+        {
+          ...bindings,
+          DB: testDb.database,
+          LINK_SAVE_LIMITER: limiter,
+          SCRAPE_QUEUE: {
+            send: async () => {
+              enqueued++;
+            },
+          },
+        },
       );
     for (let i = 0; i < 10; i++) expect((await save("alice")).status).toBe(201);
     const limited = await save("alice");
@@ -320,25 +283,19 @@ describe("links endpoints", () => {
     expect(await limited.json()).toEqual({
       error: "Too many link saves. Please try again later.",
     });
-    expect(fetches).toBe(10);
+    expect(enqueued).toBe(10);
     expect((await save("bob")).status).toBe(201);
-    expect(fetches).toBe(11);
+    expect(enqueued).toBe(11);
   });
 
   it("fails closed if the rate limiter is unavailable", async () => {
-    let fetched = false;
+    let enqueued = false;
     const testApp = new Hono<AppEnv>()
       .use("*", async (c, next) => {
         c.set("userId", "alice");
         await next();
       })
-      .route(
-        "/api/links",
-        createLinksRoutes(async () => {
-          fetched = true;
-          return new Response("ok");
-        }),
-      );
+      .route("/api/links", createLinksRoutes());
     const response = await testApp.request(
       "/api/links",
       { method: "POST", body: JSON.stringify({ url: "https://example.com" }) },
@@ -350,10 +307,15 @@ describe("links endpoints", () => {
             throw new Error("unavailable");
           },
         },
+        SCRAPE_QUEUE: {
+          send: async () => {
+            enqueued = true;
+          },
+        },
       },
     );
     expect(response.status).toBe(503);
-    expect(fetched).toBe(false);
+    expect(enqueued).toBe(false);
   });
 
   it("enforces URL and streamed body size limits", async () => {
@@ -399,7 +361,7 @@ describe("links endpoints", () => {
     expect(second.status).toBe(201);
     const firstLink = (await first.json()) as { id: number; title: string };
     const secondLink = (await second.json()) as { id: number };
-    expect(firstLink.title).toBe("Example");
+    expect(firstLink.title).toBe("example.com");
     const page1 = (await (
       await request("/api/links?page=1&limit=1")
     ).json()) as { items: { id: number }[]; hasMore: boolean };
@@ -439,37 +401,6 @@ describe("links endpoints", () => {
     expect(
       (await request("/api/links/nope", { method: "DELETE" })).status,
     ).toBe(400);
-  });
-
-  it("saves a link without metadata when the site refuses the request", async () => {
-    const failureApp = new Hono<AppEnv>()
-      .use("*", async (c, next) => {
-        c.set("userId", "user_test");
-        await next();
-      })
-      .route(
-        "/api/links",
-        createLinksRoutes(async () => new Response("error", { status: 403 })),
-      );
-    const result = await failureApp.request(
-      "/api/links",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: "https://example.com" }),
-      },
-      { ...bindings, DB: testDb.database, LINK_SAVE_LIMITER: allowSaves },
-    );
-    expect(result.status).toBe(201);
-    expect(await result.json()).toMatchObject({
-      title: "example.com",
-      description: null,
-      image: null,
-    });
-    const list = (await (await request("/api/links")).json()) as {
-      items: unknown[];
-    };
-    expect(list.items).toHaveLength(1);
   });
 });
 

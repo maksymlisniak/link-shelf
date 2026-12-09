@@ -12,6 +12,8 @@ import type { EnrichmentJob } from "../enrichment/service";
 import { dispatchEnrichment } from "../enrichment/dispatch";
 import { MAX_ATTEMPTS, retryDelay } from "../retry";
 import { errorType, retryDetails } from "../background/logging";
+import { fetchLinkMetadata, LinkFetchError } from "../links/metadata";
+import { InvalidPublicUrlError } from "../links/public-url";
 
 export type ScrapeJob = { linkId: number; userId: string; key: string };
 const LEASE_SECONDS = 120;
@@ -105,6 +107,7 @@ export async function processScrape(
     FIRECRAWL_MAX_CONCURRENCY?: string;
     FIRECRAWL_REQUESTS_PER_MINUTE?: string;
     ENRICH_QUEUE?: { send(job: EnrichmentJob): Promise<void> };
+    metadataFetch?: typeof fetch;
   },
 ) {
   const db = getDb(env.DB);
@@ -147,6 +150,43 @@ export async function processScrape(
       .where(and(eq(links.id, job.linkId), eq(links.userId, job.userId)))
       .get();
     if (!link) return;
+    phase = "metadata_fetch";
+    let page: Awaited<ReturnType<typeof fetchLinkMetadata>>;
+    try {
+      page = await fetchLinkMetadata(link.url, env.metadataFetch ?? fetch);
+    } catch (error) {
+      if (error instanceof InvalidPublicUrlError)
+        throw new ScrapeError("unsafe_redirect", false);
+      if (error instanceof LinkFetchError)
+        throw new ScrapeError(
+          error.reason === "page_not_found"
+            ? "metadata_page_not_found"
+            : "metadata_fetch_failed",
+          error.reason === "fetch_failed" || error.reason === "fetch_timeout",
+        );
+      throw error;
+    }
+    await db
+      .update(links)
+      .set({
+        title: page.title || link.title,
+        description: page.description || link.description,
+        image: page.image || link.image,
+      })
+      .where(
+        and(
+          eq(links.id, job.linkId),
+          eq(links.userId, job.userId),
+          sql`exists (select 1 from ${linkScrapes} where ${linkScrapes.linkId} = ${links.id} and ${linkScrapes.scrapeStatus} = 'pending' and ${linkScrapes.scrapeLease} = ${lease})`,
+        ),
+      );
+    const metadataLink = {
+      ...link,
+      title: page.title || link.title,
+      description: page.description || link.description,
+      image: page.image || link.image,
+    };
+
     phase = "configuration";
     if (!env.FIRECRAWL_API_KEY)
       throw new ScrapeError("configuration_error", false);
@@ -189,17 +229,17 @@ export async function processScrape(
     phase = "provider_request";
     let data: Awaited<ReturnType<typeof scrapePage>>;
     try {
-      data = await scrapePage(link.url, env.FIRECRAWL_API_KEY);
+      data = await scrapePage(page.finalUrl, env.FIRECRAWL_API_KEY);
     } finally {
       await db
         .update(firecrawlReservations)
         .set({ activeUntil: Date.now() })
         .where(eq(firecrawlReservations.id, lease));
     }
-    let image = link.image;
+    let image = metadataLink.image;
     if (data.metadata?.ogImage) {
       try {
-        const candidate = new URL(data.metadata.ogImage, link.url);
+        const candidate = new URL(data.metadata.ogImage, page.finalUrl);
         if (
           (candidate.protocol === "https:" || candidate.protocol === "http:") &&
           !candidate.username &&
@@ -235,8 +275,9 @@ export async function processScrape(
       db
         .update(links)
         .set({
-          title: data.metadata?.title?.trim() || link.title,
-          description: data.metadata?.description?.trim() || link.description,
+          title: data.metadata?.title?.trim() || metadataLink.title,
+          description:
+            data.metadata?.description?.trim() || metadataLink.description,
           image,
         })
         .where(
@@ -290,23 +331,29 @@ export async function processScrape(
       .where(owned)
       .returning({ linkId: linkScrapes.linkId });
     const message =
-      reason === "configuration_error"
-        ? "Firecrawl credentials or request limits are not configured correctly."
-        : reason === "page_not_found"
+      reason === "unsafe_redirect"
+        ? "The page redirected to a non-public URL."
+        : reason === "metadata_page_not_found"
           ? "The target page was not found or is gone."
-          : reason === "page_unavailable"
-            ? "The target page returned an error status."
-            : reason === "invalid_response"
-              ? "Firecrawl returned a response that did not match the expected structure."
-              : reason === "request_failed"
-                ? "The Firecrawl request failed or returned an error status."
-                : phase === "content_storage"
-                  ? "Saving scraped content or its cleanup record failed."
-                  : phase === "persistence"
-                    ? "Saving the scrape result failed."
-                    : phase === "enrichment_dispatch"
-                      ? "The scrape completed but preparing AI enrichment failed."
-                      : "Scrape processing failed for an unclassified reason.";
+          : reason === "metadata_fetch_failed"
+            ? "Fetching page metadata or following redirects failed."
+            : reason === "configuration_error"
+              ? "Firecrawl credentials or request limits are not configured correctly."
+              : reason === "page_not_found"
+                ? "The target page was not found or is gone."
+                : reason === "page_unavailable"
+                  ? "The target page returned an error status."
+                  : reason === "invalid_response"
+                    ? "Firecrawl returned a response that did not match the expected structure."
+                    : reason === "request_failed"
+                      ? "The Firecrawl request failed or returned an error status."
+                      : phase === "content_storage"
+                        ? "Saving scraped content or its cleanup record failed."
+                        : phase === "persistence"
+                          ? "Saving the scrape result failed."
+                          : phase === "enrichment_dispatch"
+                            ? "The scrape completed but preparing AI enrichment failed."
+                            : "Scrape processing failed for an unclassified reason.";
     console.error({
       event: "scrape_processing_failed",
       message,

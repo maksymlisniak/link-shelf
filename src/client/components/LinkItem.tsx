@@ -125,12 +125,12 @@ const LinkItem = ({
           )}
           {scrapeStatus === "pending" && (
             <p className="text-xs text-base-content/60">
-              Preparing page content…
+              Preparing page details…
             </p>
           )}
           {scrapeStatus === "failed" && (
             <p className="text-xs text-error">
-              Could not prepare page content.
+              Could not prepare page details.
             </p>
           )}
           {aiSummary && (

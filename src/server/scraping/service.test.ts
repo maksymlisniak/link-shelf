@@ -6,7 +6,7 @@ import { getDb } from "../db/db";
 import { links, linkScrapes, scrapeCleanup } from "../db/schema";
 import {
   cleanupScrapeObjects,
-  processScrape,
+  processScrape as processScrapeImplementation,
   recoverPendingScrapes,
 } from "./service";
 import worker from "../index";
@@ -38,6 +38,14 @@ async function createLink(
   });
   return link;
 }
+const metadataFetch = Object.assign(
+  async () => new Response(null, { status: 200 }),
+  { preconnect: globalThis.fetch.preconnect },
+);
+const processScrape = (
+  job: Parameters<typeof processScrapeImplementation>[0],
+  env: Parameters<typeof processScrapeImplementation>[1],
+) => processScrapeImplementation(job, { ...env, metadataFetch });
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -87,7 +95,7 @@ describe("scrape processing", () => {
     const batch = {
       messages: [{ body: job, attempts: 4, ack, retry }],
     } as unknown as MessageBatch<ScrapeJob>;
-    await worker.queue(batch, env);
+    await worker.queue(batch, { ...env, metadataFetch } as AppEnv["Bindings"]);
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
     const stored = await db
@@ -108,7 +116,7 @@ describe("scrape processing", () => {
       DB: testDb.database,
       SCRAPE_QUEUE: { send },
     });
-    await worker.queue(batch, env);
+    await worker.queue(batch, { ...env, metadataFetch } as AppEnv["Bindings"]);
     expect(send).not.toHaveBeenCalled();
     expect(fetcher).toHaveBeenCalledTimes(1);
     await db
@@ -124,7 +132,7 @@ describe("scrape processing", () => {
       Response.json({ success: true, data: { markdown: "# Page" } }),
     ) as unknown as typeof fetch;
     env.SCRAPE_CONTENT = { put: mock(async () => null) } as unknown as R2Bucket;
-    await worker.queue(batch, env);
+    await worker.queue(batch, { ...env, metadataFetch } as AppEnv["Bindings"]);
     expect(
       await db
         .select()
@@ -236,7 +244,7 @@ describe("scrape processing", () => {
         },
       ],
     } as unknown as MessageBatch<ScrapeJob>;
-    await worker.queue(batch, env);
+    await worker.queue(batch, { ...env, metadataFetch } as AppEnv["Bindings"]);
     expect(ack).not.toHaveBeenCalled();
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
   });
@@ -278,7 +286,7 @@ describe("scrape processing", () => {
     const batch = {
       messages: [{ body: job, attempts: 1, ack, retry }],
     } as unknown as MessageBatch<ScrapeJob>;
-    await worker.queue(batch, env);
+    await worker.queue(batch, { ...env, metadataFetch } as AppEnv["Bindings"]);
     expect(ack).not.toHaveBeenCalled();
     expect(retry).toHaveBeenCalled();
     expect(
@@ -802,5 +810,91 @@ describe("scrape failure logs", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("background metadata failure", () => {
+  it("keeps the saved link and rejects an unsafe redirect without calling Firecrawl", async () => {
+    const db = getDb(testDb.database);
+    const link = await createLink({
+      userId: "user_a",
+      url: "https://example.com/start",
+      title: "example.com",
+      host: "example.com",
+      scrapeStatus: "pending",
+      scrapeKey: "job",
+    });
+    const providerFetch = mock(async () => new Response(null, { status: 500 }));
+    globalThis.fetch = providerFetch as unknown as typeof fetch;
+    const unsafe = Object.assign(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://127.0.0.1/private" },
+        }),
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    await processScrapeImplementation(
+      { linkId: link.id, userId: "user_a", key: "job" },
+      {
+        DB: testDb.database,
+        SCRAPE_CONTENT: {} as R2Bucket,
+        FIRECRAWL_API_KEY: "test",
+        metadataFetch: unsafe,
+      },
+    );
+    expect(providerFetch).not.toHaveBeenCalled();
+    expect(
+      await db.select().from(links).where(eq(links.id, link.id)).get(),
+    ).toMatchObject({ url: "https://example.com/start", title: "example.com" });
+    expect(
+      await db
+        .select()
+        .from(linkScrapes)
+        .where(eq(linkScrapes.linkId, link.id))
+        .get(),
+    ).toMatchObject({ scrapeStatus: "failed", scrapeError: "unsafe_redirect" });
+  });
+  it("keeps the link and schedules a retry when metadata fetch fails", async () => {
+    const db = getDb(testDb.database);
+    const link = await createLink({
+      userId: "user_a",
+      url: "https://example.com/offline",
+      title: "example.com",
+      host: "example.com",
+      scrapeStatus: "pending",
+      scrapeKey: "job",
+    });
+    const offline = Object.assign(
+      async () => {
+        throw new Error("offline");
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    await processScrapeImplementation(
+      { linkId: link.id, userId: "user_a", key: "job" },
+      {
+        DB: testDb.database,
+        SCRAPE_CONTENT: {} as R2Bucket,
+        FIRECRAWL_API_KEY: "test",
+        metadataFetch: offline,
+      },
+    );
+    expect(
+      await db.select().from(links).where(eq(links.id, link.id)).get(),
+    ).toMatchObject({ url: "https://example.com/offline" });
+    const scrape = await db
+      .select()
+      .from(linkScrapes)
+      .where(eq(linkScrapes.linkId, link.id))
+      .get();
+    expect(scrape).toMatchObject({
+      scrapeStatus: "pending",
+      scrapeAttempts: 1,
+      scrapeError: "metadata_fetch_failed",
+    });
+    expect(scrape!.scrapeRetryAt!).toBeGreaterThan(
+      Math.floor(Date.now() / 1000),
+    );
   });
 });

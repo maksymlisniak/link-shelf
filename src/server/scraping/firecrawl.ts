@@ -23,7 +23,10 @@ export class ScrapeError extends Error {
       | "invalid_response"
       | "page_not_found"
       | "page_unavailable"
-      | "configuration_error",
+      | "configuration_error"
+      | "unsafe_redirect"
+      | "metadata_page_not_found"
+      | "metadata_fetch_failed",
     readonly retryable: boolean,
     readonly status?: number,
     readonly retryAfterSeconds?: number,

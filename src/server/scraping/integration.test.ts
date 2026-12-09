@@ -33,8 +33,12 @@ describe("scraping integration", () => {
           "test-enrich": { maxBatchSize: 1, maxBatchTimeout: 1 },
         },
         bindings: { FIRECRAWL_API_KEY: "test" },
-        outboundService: async () =>
-          ++firecrawlCalls === 1
+        outboundService: async (request) => {
+          if (new URL(request.url).hostname !== "api.firecrawl.dev")
+            return new Response("<title>Initial metadata</title>", {
+              headers: { "content-type": "text/html" },
+            });
+          return ++firecrawlCalls === 1
             ? new Response(null, { status: 503 })
             : Response.json({
                 success: true,
@@ -42,7 +46,8 @@ describe("scraping integration", () => {
                   markdown: "# Integration content",
                   metadata: { title: "Enriched title", statusCode: 200 },
                 },
-              }),
+              });
+        },
       }),
     );
     try {
@@ -57,15 +62,7 @@ describe("scraping integration", () => {
           c.set("userId", "integration-user");
           await next();
         })
-        .route(
-          "/api/links",
-          createLinksRoutes(
-            async () =>
-              new Response("<title>Initial</title>", {
-                headers: { "content-type": "text/html" },
-              }),
-          ),
-        );
+        .route("/api/links", createLinksRoutes());
       const env = {
         DB: database,
         SCRAPE_CONTENT: bucket as unknown as R2Bucket,
@@ -83,7 +80,15 @@ describe("scraping integration", () => {
         env,
       );
       expect(response.status).toBe(201);
-      const created = (await response.json()) as { id: number };
+      const created = (await response.json()) as {
+        id: number;
+        title: string;
+        scrapeStatus: string;
+      };
+      expect(created).toMatchObject({
+        title: "example.com",
+        scrapeStatus: "pending",
+      });
       let scheduled: { scrape_retry_at: number | null } | null = null;
       for (let i = 0; i < 80; i++) {
         await Bun.sleep(100);
@@ -94,6 +99,12 @@ describe("scraping integration", () => {
         if (scheduled?.scrape_retry_at) break;
       }
       expect(scheduled?.scrape_retry_at).toBeTruthy();
+      expect(
+        await database
+          .prepare("SELECT title FROM links WHERE id = ?")
+          .bind(created.id)
+          .first(),
+      ).toEqual({ title: "Initial metadata" });
       await database
         .prepare(
           "UPDATE link_scrapes SET scrape_retry_at = 0 WHERE link_id = ?",

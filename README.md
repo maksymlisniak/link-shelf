@@ -24,7 +24,7 @@ Wrangler uses local D1, Queues and R2; Firecrawl and Workers AI use remote servi
 
 ## Background processing
 
-Saving a link queues Firecrawl to extract metadata and Markdown. Metadata and job state live in D1; Markdown is stored in a private R2 bucket. A separate queue starts Workers AI enrichment. Failed jobs retry, and a scheduled task recovers pending work and cleans up unused objects. AI results may be incomplete or inaccurate.
+Saving a link stores the validated submitted URL immediately with the host as a placeholder title. A background task follows redirects with public-URL checks, extracts page metadata, and calls Firecrawl to retrieve Markdown; the card shows when preparation is pending or fails. Unavailable pages remain saved. Metadata and job state live in D1; Markdown is stored in a private R2 bucket. A separate queue starts Workers AI enrichment. Failed jobs retry, and a scheduled task recovers pending work and cleans up unused objects. AI results may be incomplete or inaccurate.
 
 ## Search
 

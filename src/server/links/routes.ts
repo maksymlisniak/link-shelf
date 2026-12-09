@@ -1,14 +1,13 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../middlewares/auth";
 import { z } from "zod";
-import { createLinksService, LinkFetchError } from "./service";
+import { createLinksService } from "./service";
 import { InvalidPublicUrlError } from "./public-url";
 import { renderBookmarks } from "./bookmarks";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { linkScrapes, linkEnrichments, links } from "../db/schema";
 
-type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_URL_LENGTH = 2048;
 
@@ -59,7 +58,7 @@ const createLink = z.object({
     }, "Expected an HTTP or HTTPS URL without credentials"),
 });
 
-export function createLinksRoutes(fetchPage?: FetchPage) {
+export function createLinksRoutes() {
   const routes = new Hono<AppEnv>();
 
   routes.get("/export", async (c) => {
@@ -67,7 +66,6 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
     const links = await createLinksService(
       c.env.DB,
       c.get("userId"),
-      fetchPage,
     ).exportBookmarks();
     if (links.length > 10000)
       return c.json({ error: "Export supports up to 10,000 links." }, 413);
@@ -86,7 +84,7 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
     if (!result.success)
       return c.json({ error: "Invalid pagination parameters" }, 400);
     return c.json(
-      await createLinksService(c.env.DB, c.get("userId"), fetchPage).list(
+      await createLinksService(c.env.DB, c.get("userId")).list(
         result.data.page,
         result.data.limit,
         result.data.q,
@@ -131,7 +129,7 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
       );
     try {
       const userId = c.get("userId");
-      const service = createLinksService(c.env.DB, userId, fetchPage);
+      const service = createLinksService(c.env.DB, userId);
       const key = `scrapes/${crypto.randomUUID()}.md`;
       const saved = await service.save(result.data.url, key);
       try {
@@ -153,10 +151,6 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
           reason: "invalid_public_url",
         });
         return c.json({ error: error.message }, 400);
-      }
-      if (error instanceof LinkFetchError) {
-        console.warn({ event: "link_save_failed", reason: error.reason });
-        return c.json({ error: error.message }, 502);
       }
       throw error;
     }
@@ -247,11 +241,9 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.delete("/:id", async (c) => {
     const result = positiveInteger.safeParse(c.req.param("id"));
     if (!result.success) return c.json({ error: "Invalid link ID" }, 400);
-    const deleted = await createLinksService(
-      c.env.DB,
-      c.get("userId"),
-      fetchPage,
-    ).delete(result.data);
+    const deleted = await createLinksService(c.env.DB, c.get("userId")).delete(
+      result.data,
+    );
     if (!deleted) return c.json({ error: "Link not found" }, 404);
     return c.body(null, 204);
   });
