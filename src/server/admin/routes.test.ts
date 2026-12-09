@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { useTestDatabase } from "../../../test/database";
 import { app } from "../index";
+import { jobFingerprint } from "../background/job-fingerprint";
 
 const testDb = useTestDatabase();
 const password = "a-long-test-password";
@@ -68,5 +69,98 @@ describe("admin dashboard", () => {
     expect(body).toContain("3 / 50");
     expect(body).toContain("Users active today");
     expect(body).not.toContain("private-user");
+  });
+});
+
+describe("background issue dashboard", () => {
+  it("shows current task state, excludes future retries and active leases, and escapes stored errors", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const db = testDb.database;
+    for (const id of [1, 2, 3, 4, 5])
+      await db
+        .prepare(
+          "INSERT INTO links(id,user_id,url,title,host,created_at) VALUES (?, 'u', 'https://example.com', 'Example', 'example.com', ?)",
+        )
+        .bind(id, now - 7200)
+        .run();
+    await db
+      .prepare(
+        "INSERT INTO link_scrapes(link_id,scrape_status,scrape_key,scrape_error,scrape_attempts) VALUES (1,'failed','x','<script>unsafe</script>',3), (2,'pending','y',NULL,0)",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO link_enrichments(link_id,content_key,status,retry_at,lease_until) VALUES (3,'a','pending',?,NULL), (4,'b','pending',NULL,?), (5,'c','complete',NULL,NULL)",
+      )
+      .bind(now + 3600, now + 3600)
+      .run();
+    const receiptId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO dead_letter_receipts(id,queue,message_id,task,link_id,job_fingerprint) VALUES (?, 'dlq','msg','enrichment',5,?)",
+      )
+      .bind(receiptId, await jobFingerprint("enrichment", 5, "u", "c"))
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO dead_letter_receipts(id,queue,message_id,task,link_id,job_fingerprint) VALUES (?, 'dlq','old-msg','enrichment',5,?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        await jobFingerprint("enrichment", 5, "u", "old-content"),
+      )
+      .run();
+    const response = await app.request(
+      "/admin",
+      { headers: { Authorization: auth } },
+      env(),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("missing, replaced, or unverified");
+    expect(html).toContain("Unreviewed dead letters");
+    expect(html).toContain("&lt;script&gt;unsafe&lt;/script&gt;");
+    expect(html).not.toContain("<script>unsafe</script>");
+    expect(html).toContain("<td>complete</td>");
+    expect(html).toContain("<td>scrape</td><td>2</td>");
+    expect(html).not.toContain("<td>enrichment</td><td>3</td>");
+    expect(html).not.toContain("<td>enrichment</td><td>4</td>");
+    expect(html).toContain(receiptId);
+  });
+  it("only marks a receipt reviewed for authenticated same-origin requests", async () => {
+    const id = crypto.randomUUID();
+    await testDb.database
+      .prepare(
+        "INSERT INTO dead_letter_receipts(id,queue,message_id,task) VALUES (?, 'dlq','msg','scrape')",
+      )
+      .bind(id)
+      .run();
+    const init = {
+      method: "POST",
+      headers: {
+        Authorization: auth,
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: "https://evil.example",
+      },
+      body: `id=${id}`,
+    };
+    expect(
+      (await app.request("http://localhost/admin/review", init, env())).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          "http://localhost/admin/review",
+          { ...init, headers: { ...init.headers, Origin: "http://localhost" } },
+          env(),
+        )
+      ).status,
+    ).toBe(303);
+    expect(
+      await testDb.database
+        .prepare("SELECT reviewed_at FROM dead_letter_receipts WHERE id = ?")
+        .bind(id)
+        .first(),
+    ).toMatchObject({ reviewed_at: expect.any(Number) });
   });
 });

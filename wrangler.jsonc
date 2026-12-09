@@ -23,6 +23,8 @@
       { "binding": "ENRICH_QUEUE", "queue": "link-shelf-enrich-dev" },
     ],
     "consumers": [
+      { "queue": "link-shelf-enrich-dev-dlq", "max_retries": 100 },
+      { "queue": "link-shelf-scrape-dev-dlq", "max_retries": 100 },
       {
         "queue": "link-shelf-enrich-dev",
         "max_batch_size": 1,
@@ -79,6 +81,8 @@
           },
         ],
         "consumers": [
+          { "queue": "link-shelf-enrich-production-dlq", "max_retries": 100 },
+          { "queue": "link-shelf-scrape-production-dlq", "max_retries": 100 },
           {
             "queue": "link-shelf-enrich-production",
             "max_batch_size": 1,

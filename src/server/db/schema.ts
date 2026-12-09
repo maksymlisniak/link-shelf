@@ -114,3 +114,30 @@ export const aiUserDailyUsage = sqliteTable(
     uniqueIndex("ai_user_daily_usage_day_user_idx").on(table.day, table.userId),
   ],
 );
+
+// A durable receipt for each DLQ message; payloads are deliberately not stored.
+export const deadLetterReceipts = sqliteTable(
+  "dead_letter_receipts",
+  {
+    id: text("id").primaryKey(),
+    queue: text("queue").notNull(),
+    messageId: text("message_id").notNull(),
+    task: text("task").notNull(),
+    linkId: integer("link_id"),
+    jobFingerprint: text("job_fingerprint"),
+    receivedAt: integer("received_at")
+      .notNull()
+      .default(sql`(unixepoch())`),
+    reviewedAt: integer("reviewed_at"),
+  },
+  (table) => [
+    uniqueIndex("dead_letter_receipts_message_idx").on(
+      table.queue,
+      table.messageId,
+    ),
+    index("dead_letter_receipts_reviewed_idx").on(
+      table.reviewedAt,
+      table.receivedAt,
+    ),
+  ],
+);

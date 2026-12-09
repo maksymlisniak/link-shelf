@@ -72,6 +72,17 @@ The read-only `/admin` page shows aggregate AI queue status and daily usage. Set
 
 Each user may reserve up to 15 AI attempts per UTC day; the application-wide limit still applies. Tasks remain pending when either limit is reached. The migration adds per-user counts and database triggers that keep the existing aggregate counter in sync. Existing aggregate usage is preserved, but per-user counts start at zero when the migration is applied. Apply the migration before deploying the Worker.
 
+## Background issue procedure
+
+The scrape and enrichment DLQs have consumers that save a receipt to `dead_letter_receipts` and acknowledge the message only after D1 succeeds. A repeated delivery is deduplicated by queue and message ID. A receipt contains the queue message ID, task type, link ID, receipt/review timestamps, and a one-way fingerprint of the job identity; it does not contain message payloads, URLs, owner IDs, page contents, or credentials. Records remain in D1 until removed by an administrator. A missing or malformed job identity is retained as unverified. DLQ storage errors are logged as `dead_letter_record_failed` and retried after 15 minutes, subject to the queue's configured retention and retry limits; a prolonged D1 outage can still cause loss after expiry.
+
+1. Open `/admin` and review unreviewed dead-letter receipts, failed tasks, and tasks ready for at least 30 minutes. Initial tasks lack a task-creation timestamp: their link creation time is only an approximation and can make a task appear older than it is. Active leases and future retry times are excluded.
+2. A DLQ receipt is historical. Its current status and reason appear only if the stored job fingerprint matches the current task; a deleted, replaced, or unidentifiable task is marked unverified. DLQ messages do not include the underlying error. Search Workers Logs using the task type and link ID, and check the current task state before acting.
+3. Fix the cause first. Do not blindly replay a DLQ message: cron may have completed or retried the task. If a failed task still needs a retry, an authenticated owner can use the existing `POST /api/links/:id/retry/:stage` endpoint. Mark the receipt reviewed after investigation; this does not change or retry the task.
+4. If D1 is unavailable, the dashboard and receipt storage can also be unavailable. Inspect the DLQs in Cloudflare before their message-retention period expires. The DLQ consumers have a 15-minute retry delay and a maximum of 100 retries, but neither extends queue retention. There are no automatic notifications.
+
+Deploy the D1 migration before deploying the Worker that consumes the DLQs; until then the old Worker must not be attached as their consumer. Verify existing DLQ contents and the production migration state before deployment.
+
 ## Checks and deployment
 
 ```sh

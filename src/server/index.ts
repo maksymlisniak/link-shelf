@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { adminRoutes } from "./admin/routes";
 import { errorType } from "./background/logging";
+import { deadLetterTask, recordDeadLetter } from "./background/dead-letters";
 import { createLinksRoutes } from "./links/routes";
 import {
   authenticateWithClerk,
@@ -66,7 +67,12 @@ export default {
     batch: MessageBatch<ScrapeJob | EnrichmentJob>,
     env: AppEnv["Bindings"],
   ) {
+    const deadLetter = deadLetterTask(batch.queue);
     for (const message of batch.messages) {
+      if (deadLetter) {
+        await recordDeadLetter(batch.queue, deadLetter, message, env.DB);
+        continue;
+      }
       try {
         if ("kind" in message.body && message.body.kind === "enrichment") {
           const delay = await processEnrichment(message.body, env);
