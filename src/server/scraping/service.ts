@@ -10,6 +10,7 @@ import {
 import { scrapePage, ScrapeError } from "./firecrawl";
 import type { EnrichmentJob } from "../enrichment/service";
 import { dispatchEnrichment } from "../enrichment/dispatch";
+import { MAX_ATTEMPTS, retryDelay } from "../retry";
 
 export type ScrapeJob = { linkId: number; userId: string; key: string };
 const LEASE_SECONDS = 120;
@@ -131,11 +132,12 @@ export async function processScrape(
       .where(and(eq(links.id, job.linkId), eq(links.userId, job.userId)))
       .get();
     if (!link) return;
-    if (!env.FIRECRAWL_API_KEY) throw new Error("Firecrawl is not configured");
+    if (!env.FIRECRAWL_API_KEY)
+      throw new ScrapeError("configuration_error", false);
     const parseLimit = (value: string | undefined, fallback: number) => {
       if (value === undefined) return fallback;
       if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))
-        throw new Error("Invalid Firecrawl limit");
+        throw new ScrapeError("configuration_error", false);
       return Number(value);
     };
     const concurrency = parseLimit(env.FIRECRAWL_MAX_CONCURRENCY, 2);
@@ -207,6 +209,7 @@ export async function processScrape(
           scrapeLease: null,
           scrapeLeaseUntil: null,
           scrapeRetryAt: null,
+          scrapeError: null,
         })
         .where(owned),
       db
@@ -238,25 +241,39 @@ export async function processScrape(
       contentKey,
     });
   } catch (error) {
-    const permanent = error instanceof ScrapeError && !error.retryable;
-    const delay = Math.min(
-      60 * 2 ** Math.min(scrape.scrapeAttempts, 9),
-      6 * 60 * 60,
+    const reason =
+      error instanceof ScrapeError ? error.reason : "internal_error";
+    const attempts = scrape.scrapeAttempts + 1;
+    const retryable =
+      !(error instanceof ScrapeError && !error.retryable) &&
+      attempts < MAX_ATTEMPTS;
+    const delay = Math.max(
+      retryDelay(scrape.scrapeAttempts),
+      error instanceof ScrapeError ? (error.retryAfterSeconds ?? 0) : 0,
     );
+    const code =
+      error instanceof ScrapeError && error.status
+        ? `${reason}:${error.status}`
+        : reason;
     await db
       .update(linkScrapes)
       .set({
         scrapeLease: null,
         scrapeLeaseUntil: null,
-        scrapeStatus: permanent ? "failed" : "pending",
-        scrapeAttempts: scrape.scrapeAttempts + 1,
-        scrapeRetryAt: permanent ? null : now() + delay,
+        scrapeStatus: retryable ? "pending" : "failed",
+        scrapeAttempts: attempts,
+        scrapeRetryAt: retryable ? now() + delay : null,
+        scrapeError: code,
       })
       .where(owned);
     console.error({
       event: "scrape_processing_failed",
-      reason: error instanceof ScrapeError ? error.reason : "internal_error",
-      retryable: !permanent,
+      linkId: job.linkId,
+      reason,
+      providerStatus: error instanceof ScrapeError ? error.status : undefined,
+      attempt: attempts,
+      retryable,
+      retryDelaySeconds: retryable ? delay : null,
     });
   }
 }

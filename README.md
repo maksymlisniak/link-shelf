@@ -53,9 +53,12 @@ Limits per D1 database do not cover other applications or environments sharing t
 | `GET` | `/api/links?page=1&limit=20` | List and search links (`q`) |
 | `GET` | `/api/links/export` | Download bookmarks HTML |
 | `POST` | `/api/links` | Save a link: `{"url":"https://example.com"}` |
+| `POST` | `/api/links/:id/retry/:stage` | Retry a failed `scrape` or `enrichment` task |
 | `DELETE` | `/api/links/:id` | Delete a link |
 
-Link endpoints require a Clerk session token and are scoped to the authenticated user.
+Link endpoints require a Clerk session token and are scoped to the authenticated user. Retry accepts only failed tasks, resets their attempt count, and returns `202` after scheduling. If queue delivery fails, cron retries it. There is currently no retry button in the UI.
+
+Temporary provider failures are retried up to five processing attempts with exponential backoff and jitter; Firecrawl `Retry-After` is respected for supported values. Permanent failures stop immediately. Workers AI daily quota errors wait until the next UTC day without consuming a retry attempt. A safe reason code and attempt count are stored in D1; they do not contain provider messages.
 
 ## Checks and deployment
 

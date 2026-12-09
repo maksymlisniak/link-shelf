@@ -52,7 +52,24 @@ describe("Firecrawl adapter", () => {
         "secret-key",
         respond(Response.json({ success: true, data: {} })),
       ),
-    ).rejects.toMatchObject({ reason: "invalid_response", retryable: false });
+    ).rejects.toMatchObject({ reason: "invalid_response", retryable: true });
+  });
+  it("reads Retry-After without exposing response bodies", async () => {
+    const fetcher = Object.assign(
+      async () =>
+        new Response("secret", {
+          status: 429,
+          headers: { "Retry-After": "900" },
+        }),
+      { preconnect: fetch.preconnect },
+    );
+    await expect(
+      scrapePage("https://example.com", "key", fetcher),
+    ).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: 900,
+      retryable: true,
+    });
   });
   it("retries temporary target-page errors even when the API response is successful", async () => {
     const respond = (statusCode: number) =>

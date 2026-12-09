@@ -3,7 +3,8 @@ import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { getDb } from "../db/db";
 import { linkEnrichments, links } from "../db/schema";
 import { generateEnrichment } from "./generate";
-import { ZodError } from "zod";
+import { classifyEnrichmentError } from "./errors";
+import { MAX_ATTEMPTS, nextUtcDay, retryDelay } from "../retry";
 
 export type EnrichmentJob = {
   kind: "enrichment";
@@ -69,11 +70,15 @@ export async function processEnrichment(
       sql`INSERT INTO ai_daily_usage (day, requests) VALUES (${day}, 1) ON CONFLICT(day) DO UPDATE SET requests = requests + 1 WHERE requests < ${limit} RETURNING requests`,
     );
     if (!reserved) {
-      const tomorrow =
-        Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000) + 86400;
+      const tomorrow = nextUtcDay();
       await db
         .update(linkEnrichments)
-        .set({ lease: null, leaseUntil: null, retryAt: tomorrow })
+        .set({
+          lease: null,
+          leaseUntil: null,
+          retryAt: tomorrow,
+          lastError: "local_quota",
+        })
         .where(owned);
       return null;
     }
@@ -107,7 +112,7 @@ export async function processEnrichment(
     }
     statements.push(
       env.DB.prepare(
-        `UPDATE link_enrichments SET status = 'complete', summary = ?, key_points = ?, reading_minutes = ?, prompt_version = ?, lease = NULL, lease_until = NULL, retry_at = NULL WHERE link_id = ? AND content_key = ? AND lease = ? AND lease_until >= unixepoch()`,
+        `UPDATE link_enrichments SET status = 'complete', summary = ?, key_points = ?, reading_minutes = ?, prompt_version = ?, lease = NULL, lease_until = NULL, retry_at = NULL, last_error = NULL WHERE link_id = ? AND content_key = ? AND lease = ? AND lease_until >= unixepoch()`,
       ).bind(
         result.summary,
         JSON.stringify(result.keyPoints),
@@ -119,38 +124,39 @@ export async function processEnrichment(
     await env.DB.batch(statements);
     return null;
   } catch (error) {
-    const delay = Math.min(60 * 2 ** Math.min(claimed.attempts, 8), 21600);
-    const retryable = claimed.attempts + 1 < 5;
+    const failure = classifyEnrichmentError(error, phase);
+    const attempts = claimed.attempts + 1;
+    const quota = failure.kind === "daily_quota";
+    const retryable =
+      quota || (failure.kind === "temporary" && attempts < MAX_ATTEMPTS);
+    const delay = quota
+      ? Math.max(1, nextUtcDay() - now())
+      : retryDelay(claimed.attempts);
+    const code = failure.code
+      ? `${failure.reason}:${failure.code}`
+      : failure.reason;
     await db
       .update(linkEnrichments)
       .set({
         lease: null,
         leaseUntil: null,
         status: retryable ? "pending" : "failed",
-        attempts: claimed.attempts + 1,
+        attempts: quota ? claimed.attempts : attempts,
         retryAt: retryable ? now() + delay : null,
+        lastError: code,
       })
       .where(owned);
-    const category =
-      error instanceof ZodError
-        ? "invalid_response"
-        : error instanceof SyntaxError
-          ? "invalid_json"
-          : "processing_error";
-    const providerCode =
-      error instanceof Error
-        ? error.message.match(/^\d{3,5}(?=:)/)?.[0]
-        : undefined;
     console.error({
       event: "ai_enrichment_failed",
       linkId: job.linkId,
-      attempt: claimed.attempts + 1,
+      attempt: attempts,
       phase,
-      category,
-      providerCode,
+      category: failure.reason,
+      providerCode: failure.code,
       retryable,
       retryDelaySeconds: retryable ? delay : null,
     });
-    return retryable ? delay : null;
+    // Quota recovery is scheduled in D1; avoid holding a delayed queue message overnight.
+    return retryable && !quota ? delay : null;
   }
 }

@@ -4,6 +4,9 @@ import { z } from "zod";
 import { createLinksService, LinkFetchError } from "./service";
 import { InvalidPublicUrlError } from "./public-url";
 import { renderBookmarks } from "./bookmarks";
+import { and, eq, sql } from "drizzle-orm";
+import { getDb } from "../db/db";
+import { linkScrapes, linkEnrichments, links } from "../db/schema";
 
 type FetchPage = (url: string, init?: RequestInit) => Promise<Response>;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -152,6 +155,78 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
       }
       throw error;
     }
+  });
+
+  // Reset only failed work belonging to the caller. Cron recovers it if enqueue fails.
+  routes.post("/:id/retry/:stage", async (c) => {
+    const parsed = positiveInteger.safeParse(c.req.param("id"));
+    const stage = c.req.param("stage");
+    if (!parsed.success || (stage !== "scrape" && stage !== "enrichment"))
+      return c.json({ error: "Invalid retry request" }, 400);
+    const db = getDb(c.env.DB);
+    const userId = c.get("userId");
+    if (stage === "scrape") {
+      const [job] = await db
+        .update(linkScrapes)
+        .set({
+          scrapeStatus: "pending",
+          scrapeAttempts: 0,
+          scrapeRetryAt: null,
+          scrapeLease: null,
+          scrapeLeaseUntil: null,
+          scrapeError: null,
+        })
+        .where(
+          and(
+            eq(linkScrapes.linkId, parsed.data),
+            eq(linkScrapes.scrapeStatus, "failed"),
+            sql`${linkScrapes.scrapeKey} IS NOT NULL`,
+            sql`exists (select 1 from ${links} where ${links.id} = ${linkScrapes.linkId} and ${links.userId} = ${userId})`,
+          ),
+        )
+        .returning({ key: linkScrapes.scrapeKey });
+      if (!job?.key) return c.json({ error: "Failed task not found" }, 404);
+      try {
+        await c.env.SCRAPE_QUEUE.send({
+          linkId: parsed.data,
+          userId,
+          key: job.key,
+        });
+      } catch {
+        console.error({ event: "scrape_enqueue_failed" });
+      }
+    } else {
+      const [job] = await db
+        .update(linkEnrichments)
+        .set({
+          status: "pending",
+          attempts: 0,
+          retryAt: null,
+          lease: null,
+          leaseUntil: null,
+          lastError: null,
+        })
+        .where(
+          and(
+            eq(linkEnrichments.linkId, parsed.data),
+            eq(linkEnrichments.status, "failed"),
+            sql`exists (select 1 from ${links} where ${links.id} = ${linkEnrichments.linkId} and ${links.userId} = ${userId})`,
+          ),
+        )
+        .returning({ contentKey: linkEnrichments.contentKey });
+      if (!job) return c.json({ error: "Failed task not found" }, 404);
+      try {
+        await c.env.ENRICH_QUEUE.send({
+          kind: "enrichment",
+          linkId: parsed.data,
+          userId,
+          contentKey: job.contentKey,
+        });
+      } catch {
+        console.error({ event: "ai_enrichment_enqueue_failed" });
+      }
+    }
+    return c.json({ status: "pending" }, 202);
   });
 
   routes.delete("/:id", async (c) => {

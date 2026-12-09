@@ -156,7 +156,7 @@ describe("scrape processing", () => {
     for (const [attempts, delay] of [
       [0, 60],
       [1, 120],
-      [9, 21600],
+      [3, 480],
     ] as const) {
       await db
         .update(linkScrapes)
@@ -171,7 +171,7 @@ describe("scrape processing", () => {
         .where(eq(linkScrapes.linkId, link.id))
         .get();
       expect(stored!.scrapeRetryAt!).toBeGreaterThanOrEqual(before + delay);
-      expect(stored!.scrapeRetryAt!).toBeLessThanOrEqual(after + delay);
+      expect(stored!.scrapeRetryAt!).toBeLessThan(after + delay * 2);
     }
   });
 
@@ -694,5 +694,57 @@ describe("scrape processing", () => {
     expect(remove).toHaveBeenCalledWith(
       expect.stringMatching(/^scrapes\/test\.md\//),
     );
+  });
+});
+
+describe("scrape retry policy", () => {
+  it("honors Retry-After and stops after the fifth failed attempt", async () => {
+    const db = getDb(testDb.database);
+    const link = await createLink({
+      userId: "user_a",
+      url: "https://example.com",
+      title: "Example",
+      host: "example.com",
+      scrapeStatus: "pending",
+      scrapeKey: "scrapes/test.md",
+    });
+    globalThis.fetch = mock(
+      async () =>
+        new Response(null, { status: 429, headers: { "Retry-After": "900" } }),
+    ) as unknown as typeof fetch;
+    const env = {
+      DB: testDb.database,
+      SCRAPE_CONTENT: {} as R2Bucket,
+      FIRECRAWL_API_KEY: "test",
+    };
+    const job = { linkId: link.id, userId: "user_a", key: "scrapes/test.md" };
+    const before = Math.floor(Date.now() / 1000);
+    await processScrape(job, env);
+    let state = await db
+      .select()
+      .from(linkScrapes)
+      .where(eq(linkScrapes.linkId, link.id))
+      .get();
+    expect(state).toMatchObject({
+      scrapeStatus: "pending",
+      scrapeAttempts: 1,
+      scrapeError: "request_failed:429",
+    });
+    expect(state!.scrapeRetryAt!).toBeGreaterThanOrEqual(before + 900);
+    await db
+      .update(linkScrapes)
+      .set({ scrapeAttempts: 4, scrapeRetryAt: 0 })
+      .where(eq(linkScrapes.linkId, link.id));
+    await processScrape(job, env);
+    state = await db
+      .select()
+      .from(linkScrapes)
+      .where(eq(linkScrapes.linkId, link.id))
+      .get();
+    expect(state).toMatchObject({
+      scrapeStatus: "failed",
+      scrapeAttempts: 5,
+      scrapeRetryAt: null,
+    });
   });
 });

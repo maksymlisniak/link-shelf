@@ -472,3 +472,125 @@ describe("links endpoints", () => {
     expect(list.items).toHaveLength(1);
   });
 });
+
+describe("retry failed jobs", () => {
+  it("only resets the caller's failed task and survives enqueue failure", async () => {
+    const db = getDb(testDb.database);
+    const [own, other] = await db
+      .insert(links)
+      .values([
+        {
+          userId: "user_test",
+          url: "https://example.com/a",
+          host: "example.com",
+          title: "A",
+        },
+        {
+          userId: "other",
+          url: "https://example.com/b",
+          host: "example.com",
+          title: "B",
+        },
+      ])
+      .returning();
+    await db.insert(linkScrapes).values([
+      {
+        linkId: own.id,
+        scrapeStatus: "failed",
+        scrapeKey: "one",
+        scrapeAttempts: 5,
+        scrapeError: "request_failed:503",
+      },
+      { linkId: other.id, scrapeStatus: "failed", scrapeKey: "two" },
+    ]);
+    const bad = await request(`/api/links/${other.id}/retry/scrape`, {
+      method: "POST",
+    });
+    expect(bad.status).toBe(404);
+    const res = await app.request(
+      `/api/links/${own.id}/retry/scrape`,
+      { method: "POST" },
+      {
+        ...bindings,
+        DB: testDb.database,
+        LINK_SAVE_LIMITER: allowSaves,
+        SCRAPE_QUEUE: {
+          send: async () => {
+            throw new Error("offline");
+          },
+        },
+      },
+    );
+    expect(res.status).toBe(202);
+    expect(
+      await db
+        .select()
+        .from(linkScrapes)
+        .where(eq(linkScrapes.linkId, own.id))
+        .get(),
+    ).toMatchObject({
+      scrapeStatus: "pending",
+      scrapeAttempts: 0,
+      scrapeError: null,
+    });
+    expect(
+      (await request(`/api/links/${own.id}/retry/scrape`, { method: "POST" }))
+        .status,
+    ).toBe(404);
+  });
+});
+
+describe("retry enrichment", () => {
+  it("sends an owned failed enrichment back to the queue", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "user_test",
+        url: "https://example.com/retry",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({
+        linkId: link.id,
+        contentKey: "content",
+        status: "failed",
+        attempts: 5,
+        lastError: "provider_error:3042",
+      });
+    const jobs: unknown[] = [];
+    const res = await app.request(
+      `/api/links/${link.id}/retry/enrichment`,
+      { method: "POST" },
+      {
+        ...bindings,
+        DB: testDb.database,
+        LINK_SAVE_LIMITER: allowSaves,
+        ENRICH_QUEUE: {
+          send: async (job: unknown) => {
+            jobs.push(job);
+          },
+        },
+      },
+    );
+    expect(res.status).toBe(202);
+    expect(jobs).toEqual([
+      {
+        kind: "enrichment",
+        linkId: link.id,
+        userId: "user_test",
+        contentKey: "content",
+      },
+    ]);
+    expect(
+      await db
+        .select()
+        .from(linkEnrichments)
+        .where(eq(linkEnrichments.linkId, link.id))
+        .get(),
+    ).toMatchObject({ status: "pending", attempts: 0, lastError: null });
+  });
+});

@@ -22,8 +22,11 @@ export class ScrapeError extends Error {
       | "request_failed"
       | "invalid_response"
       | "page_not_found"
-      | "page_unavailable",
+      | "page_unavailable"
+      | "configuration_error",
     readonly retryable: boolean,
+    readonly status?: number,
+    readonly retryAfterSeconds?: number,
   ) {
     super(`Scraping failed: ${reason}`);
   }
@@ -52,17 +55,34 @@ export async function scrapePage(
   } catch {
     throw new ScrapeError("request_failed", true);
   }
-  if (!response.ok)
+  if (!response.ok) {
+    const retryAfter = response.headers.get("retry-after");
+    let retryAfterSeconds: number | undefined;
+    if (retryAfter && /^\d+$/.test(retryAfter))
+      retryAfterSeconds = Number(retryAfter);
+    else if (retryAfter) {
+      const date = Date.parse(retryAfter);
+      if (Number.isFinite(date))
+        retryAfterSeconds = Math.max(0, Math.ceil((date - Date.now()) / 1000));
+    }
+    if (
+      !Number.isSafeInteger(retryAfterSeconds) ||
+      retryAfterSeconds! > 2592000
+    )
+      retryAfterSeconds = undefined;
     throw new ScrapeError(
       "request_failed",
       response.status === 408 ||
         response.status === 429 ||
         response.status >= 500,
+      response.status,
+      retryAfterSeconds,
     );
+  }
   const parsed = scrapeResponse.safeParse(
     await response.json().catch(() => null),
   );
-  if (!parsed.success) throw new ScrapeError("invalid_response", false);
+  if (!parsed.success) throw new ScrapeError("invalid_response", true);
   if (
     parsed.data.data.metadata?.statusCode === 404 ||
     parsed.data.data.metadata?.statusCode === 410
@@ -73,6 +93,7 @@ export async function scrapePage(
     throw new ScrapeError(
       "page_unavailable",
       status === 408 || status === 429 || status >= 500,
+      status,
     );
   return parsed.data.data;
 }

@@ -41,13 +41,11 @@ describe("background enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "content",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "content",
+    });
     const job = { linkId: link.id, userId: "alice", contentKey: "content" };
     await dispatchEnrichment(
       {
@@ -109,13 +107,11 @@ describe("background enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "winning-content",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "winning-content",
+    });
     const send = mock(async () => {});
     await dispatchEnrichment(
       { DB: testDb.database, ENRICH_QUEUE: { send } },
@@ -182,13 +178,11 @@ describe("background enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "content",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "content",
+    });
     await db.insert(tags).values([
       { userId: "alice", name: "Web", normalized: "web" },
       { userId: "bob", name: "Private", normalized: "private" },
@@ -237,13 +231,11 @@ describe("background enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "content",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "content",
+    });
     const bucket = {
       get: async () => ({ text: async () => "Page content" }),
     } as unknown as R2Bucket;
@@ -278,13 +270,11 @@ describe("background enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "content",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "content",
+    });
     const bucket = {
       get: async () => ({ text: async () => "Page content" }),
     } as unknown as R2Bucket;
@@ -315,13 +305,11 @@ describe("background enrichment", () => {
           host: "example.com",
         })
         .returning();
-      await db
-        .insert(linkScrapes)
-        .values({
-          linkId: link.id,
-          scrapeStatus: "complete",
-          scrapeContentKey: `content-${i}`,
-        });
+      await db.insert(linkScrapes).values({
+        linkId: link.id,
+        scrapeStatus: "complete",
+        scrapeContentKey: `content-${i}`,
+      });
     }
     const run = mock(async () => ({
       response: { summary: "Summary", keyPoints: [], tags: [] },
@@ -352,13 +340,11 @@ describe("background enrichment", () => {
           host: "example.com",
         })
         .returning();
-      await db
-        .insert(linkScrapes)
-        .values({
-          linkId: link.id,
-          scrapeStatus: "complete",
-          scrapeContentKey: `content-${i}`,
-        });
+      await db.insert(linkScrapes).values({
+        linkId: link.id,
+        scrapeStatus: "complete",
+        scrapeContentKey: `content-${i}`,
+      });
     }
     const run = mock(async () => ({
       response: { summary: "Summary", keyPoints: [], tags: [] },
@@ -409,7 +395,7 @@ describe("background enrichment", () => {
       contentKey: "content",
     };
     const env = { DB: testDb.database, SCRAPE_CONTENT: bucket, AI: { run } };
-    expect(await processEnrichment(job, env)).toBe(60);
+    expect(await processEnrichment(job, env)).toBeWithin(60, 120);
     await db
       .update(linkEnrichments)
       .set({ retryAt: 0 })
@@ -489,13 +475,11 @@ describe("background enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkScrapes)
-      .values({
-        linkId: link.id,
-        scrapeStatus: "complete",
-        scrapeContentKey: "content",
-      });
+    await db.insert(linkScrapes).values({
+      linkId: link.id,
+      scrapeStatus: "complete",
+      scrapeContentKey: "content",
+    });
     const jobs: EnrichmentJob[] = [];
     await recoverPendingEnrichments({
       DB: testDb.database,
@@ -529,5 +513,72 @@ describe("background enrichment", () => {
     release();
     await first;
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("provider error recovery", () => {
+  it("defers provider daily quota without spending an attempt and stops on a permanent model error", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "alice",
+        url: "https://example.com/quota",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({ linkId: link.id, contentKey: "content" });
+    const job = {
+      kind: "enrichment" as const,
+      linkId: link.id,
+      userId: "alice",
+      contentKey: "content",
+    };
+    const bucket = {
+      get: async () => ({ text: async () => "Page" }),
+    } as unknown as R2Bucket;
+    const env = {
+      DB: testDb.database,
+      SCRAPE_CONTENT: bucket,
+      AI: {
+        run: async (): Promise<never> => {
+          throw new Error("3036: quota");
+        },
+      },
+    };
+    expect(await processEnrichment(job, env)).toBeNull();
+    let state = await db
+      .select()
+      .from(linkEnrichments)
+      .where(eq(linkEnrichments.linkId, link.id))
+      .get();
+    expect(state).toMatchObject({
+      status: "pending",
+      attempts: 0,
+      lastError: "provider_quota:3036",
+    });
+    expect(state!.retryAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    await db
+      .update(linkEnrichments)
+      .set({ retryAt: 0 })
+      .where(eq(linkEnrichments.linkId, link.id));
+    env.AI.run = async () => {
+      throw new Error("3042: invalid model");
+    };
+    expect(await processEnrichment(job, env)).toBeNull();
+    state = await db
+      .select()
+      .from(linkEnrichments)
+      .where(eq(linkEnrichments.linkId, link.id))
+      .get();
+    expect(state).toMatchObject({
+      status: "failed",
+      attempts: 1,
+      lastError: "provider_error:3042",
+      retryAt: null,
+    });
   });
 });
