@@ -1,7 +1,74 @@
 import { describe, expect, it } from "bun:test";
-import { scrapePage, ScrapeError } from "./firecrawl";
+import {
+  MAX_SCRAPE_RESPONSE_BYTES,
+  scrapePage,
+  ScrapeError,
+} from "./firecrawl";
 
 describe("Firecrawl adapter", () => {
+  it("rejects an oversized streamed response even without a content length", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(MAX_SCRAPE_RESPONSE_BYTES + 1));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetcher = Object.assign(async () => new Response(body), {
+      preconnect: fetch.preconnect,
+    });
+    await expect(
+      scrapePage("https://example.com", "test", fetcher),
+    ).rejects.toMatchObject({
+      reason: "response_too_large",
+      retryable: false,
+    });
+    expect(cancelled).toBe(true);
+  });
+  it("counts multiple chunks and retries an interrupted stream", async () => {
+    const fetcher = (body: ReadableStream<Uint8Array>) =>
+      Object.assign(async () => new Response(body), {
+        preconnect: fetch.preconnect,
+      });
+    let index = 0;
+    const oversized = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(
+          new Uint8Array(index++ === 0 ? MAX_SCRAPE_RESPONSE_BYTES : 1),
+        );
+      },
+    });
+    await expect(
+      scrapePage("https://example.com", "test", fetcher(oversized)),
+    ).rejects.toMatchObject({ reason: "response_too_large", retryable: false });
+    const interrupted = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("disconnected"));
+      },
+    });
+    await expect(
+      scrapePage("https://example.com", "test", fetcher(interrupted)),
+    ).rejects.toMatchObject({ reason: "request_failed", retryable: true });
+  });
+  it("accepts a valid response exactly at the byte limit", async () => {
+    const empty = JSON.stringify({ success: true, data: { markdown: "" } });
+    const payload = JSON.stringify({
+      success: true,
+      data: { markdown: "x".repeat(MAX_SCRAPE_RESPONSE_BYTES - empty.length) },
+    });
+    expect(new TextEncoder().encode(payload).byteLength).toBe(
+      MAX_SCRAPE_RESPONSE_BYTES,
+    );
+    const fetcher = Object.assign(async () => new Response(payload), {
+      preconnect: fetch.preconnect,
+    });
+    expect(
+      (await scrapePage("https://example.com", "test", fetcher)).markdown
+        .length,
+    ).toBe(MAX_SCRAPE_RESPONSE_BYTES - empty.length);
+  });
   it("requests markdown and returns page metadata", async () => {
     const fetcher: typeof fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {

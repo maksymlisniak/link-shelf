@@ -35,6 +35,8 @@ export const linkScrapes = sqliteTable("link_scrapes", {
   scrapeAttempts: integer("scrape_attempts").notNull().default(0),
   scrapeError: text("scrape_error"),
   scrapeRetryAt: integer("scrape_retry_at"),
+  recoveryNextAt: integer("recovery_next_at"),
+  recoveryAttempts: integer("recovery_attempts").notNull().default(0),
   scrapeLease: text("scrape_lease"),
   scrapeLeaseUntil: integer("scrape_lease_until"),
   scrapeContentKey: text("scrape_content_key"),
@@ -70,6 +72,8 @@ export const linkEnrichments = sqliteTable("link_enrichments", {
   attempts: integer("attempts").notNull().default(0),
   lastError: text("last_error"),
   retryAt: integer("retry_at"),
+  recoveryNextAt: integer("recovery_next_at"),
+  recoveryAttempts: integer("recovery_attempts").notNull().default(0),
 });
 export const tags = sqliteTable(
   "tags",

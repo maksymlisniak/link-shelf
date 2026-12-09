@@ -1,5 +1,5 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
-import { and, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
 import {
   links,
@@ -10,10 +10,11 @@ import {
 import { scrapePage, ScrapeError } from "./firecrawl";
 import type { EnrichmentJob } from "../enrichment/service";
 import { dispatchEnrichment } from "../enrichment/dispatch";
-import { MAX_ATTEMPTS, retryDelay } from "../retry";
+import { retryDelay } from "../retry";
 import { errorType, retryDetails } from "../background/logging";
 import { fetchLinkMetadata, LinkFetchError } from "../links/metadata";
 import { InvalidPublicUrlError } from "../links/public-url";
+import { recoverExhausted } from "../background/recover-exhausted";
 
 export type ScrapeJob = { linkId: number; userId: string; key: string };
 const LEASE_SECONDS = 120;
@@ -24,7 +25,10 @@ export async function recoverPendingScrapes(env: {
   DB: D1Database;
   SCRAPE_QUEUE: { send(job: ScrapeJob): Promise<void> };
 }) {
-  const pending = await getDb(env.DB)
+  await recoverExhausted(env.DB, "scrape");
+  const db = getDb(env.DB);
+  const time = now();
+  const pending = await db
     .select({ id: links.id, userId: links.userId, key: linkScrapes.scrapeKey })
     .from(linkScrapes)
     .innerJoin(links, eq(links.id, linkScrapes.linkId))
@@ -32,6 +36,10 @@ export async function recoverPendingScrapes(env: {
       and(
         eq(linkScrapes.scrapeStatus, "pending"),
         isNotNull(linkScrapes.scrapeKey),
+        or(
+          isNull(linkScrapes.recoveryNextAt),
+          lte(linkScrapes.recoveryNextAt, time),
+        ),
         or(
           isNull(linkScrapes.scrapeLeaseUntil),
           lt(linkScrapes.scrapeLeaseUntil, now()),
@@ -46,7 +54,37 @@ export async function recoverPendingScrapes(env: {
     .limit(100);
   for (const link of pending)
     if (link.key) {
+      let phase = "reserve_dispatch";
       try {
+        const dispatchTime = now();
+        const [marked] = await db
+          .update(linkScrapes)
+          .set({
+            recoveryNextAt: sql`${dispatchTime} + CASE WHEN ${linkScrapes.recoveryAttempts} >= 4 THEN 21600 ELSE 900 END`,
+            recoveryAttempts: sql`${linkScrapes.recoveryAttempts} + 1`,
+          })
+          .where(
+            and(
+              eq(linkScrapes.linkId, link.id),
+              eq(linkScrapes.scrapeKey, link.key),
+              eq(linkScrapes.scrapeStatus, "pending"),
+              or(
+                isNull(linkScrapes.recoveryNextAt),
+                lte(linkScrapes.recoveryNextAt, dispatchTime),
+              ),
+              or(
+                isNull(linkScrapes.scrapeLeaseUntil),
+                lt(linkScrapes.scrapeLeaseUntil, dispatchTime),
+              ),
+              or(
+                isNull(linkScrapes.scrapeRetryAt),
+                lt(linkScrapes.scrapeRetryAt, dispatchTime),
+              ),
+            ),
+          )
+          .returning({ id: linkScrapes.linkId });
+        if (!marked) continue;
+        phase = "enqueue";
         await env.SCRAPE_QUEUE.send({
           linkId: link.id,
           userId: link.userId,
@@ -55,13 +93,14 @@ export async function recoverPendingScrapes(env: {
       } catch (error) {
         console.error({
           event: "scrape_recovery_enqueue_failed",
-          message: "Cron could not enqueue a pending scrape task.",
+          message: "Cron could not reserve or enqueue a pending scrape task.",
+          phase,
           linkId: link.id,
           errorType: errorType(error),
           nextAction:
             "The task remains in D1; a later cron run can retry delivery.",
         });
-        throw error;
+        // Continue to other jobs; this job becomes eligible after its dispatch delay.
       }
     }
 }
@@ -119,7 +158,12 @@ export async function processScrape(
   const lease = crypto.randomUUID();
   const [scrape] = await db
     .update(linkScrapes)
-    .set({ scrapeLease: lease, scrapeLeaseUntil: now() + LEASE_SECONDS })
+    .set({
+      scrapeLease: lease,
+      scrapeLeaseUntil: now() + LEASE_SECONDS,
+      recoveryNextAt: null,
+      recoveryAttempts: 0,
+    })
     .where(
       and(
         condition,
@@ -166,7 +210,7 @@ export async function processScrape(
         );
       throw error;
     }
-    await db
+    const updatedMetadata = await db
       .update(links)
       .set({
         title: page.title || link.title,
@@ -179,7 +223,9 @@ export async function processScrape(
           eq(links.userId, job.userId),
           sql`exists (select 1 from ${linkScrapes} where ${linkScrapes.linkId} = ${links.id} and ${linkScrapes.scrapeStatus} = 'pending' and ${linkScrapes.scrapeLease} = ${lease})`,
         ),
-      );
+      )
+      .returning({ id: links.id });
+    if (!updatedMetadata.length) return;
     const metadataLink = {
       ...link,
       title: page.title || link.title,
@@ -306,9 +352,7 @@ export async function processScrape(
     const reason =
       error instanceof ScrapeError ? error.reason : "internal_error";
     const attempts = scrape.scrapeAttempts + 1;
-    const retryable =
-      !(error instanceof ScrapeError && !error.retryable) &&
-      attempts < MAX_ATTEMPTS;
+    const retryable = !(error instanceof ScrapeError && !error.retryable);
     const delay = Math.max(
       retryDelay(scrape.scrapeAttempts),
       error instanceof ScrapeError ? (error.retryAfterSeconds ?? 0) : 0,
@@ -333,27 +377,29 @@ export async function processScrape(
     const message =
       reason === "unsafe_redirect"
         ? "The page redirected to a non-public URL."
-        : reason === "metadata_page_not_found"
-          ? "The target page was not found or is gone."
-          : reason === "metadata_fetch_failed"
-            ? "Fetching page metadata or following redirects failed."
-            : reason === "configuration_error"
-              ? "Firecrawl credentials or request limits are not configured correctly."
-              : reason === "page_not_found"
-                ? "The target page was not found or is gone."
-                : reason === "page_unavailable"
-                  ? "The target page returned an error status."
-                  : reason === "invalid_response"
-                    ? "Firecrawl returned a response that did not match the expected structure."
-                    : reason === "request_failed"
-                      ? "The Firecrawl request failed or returned an error status."
-                      : phase === "content_storage"
-                        ? "Saving scraped content or its cleanup record failed."
-                        : phase === "persistence"
-                          ? "Saving the scrape result failed."
-                          : phase === "enrichment_dispatch"
-                            ? "The scrape completed but preparing AI enrichment failed."
-                            : "Scrape processing failed for an unclassified reason.";
+        : reason === "response_too_large"
+          ? "The provider response exceeded the processing size limit."
+          : reason === "metadata_page_not_found"
+            ? "The target page was not found or is gone."
+            : reason === "metadata_fetch_failed"
+              ? "Fetching page metadata or following redirects failed."
+              : reason === "configuration_error"
+                ? "Firecrawl credentials or request limits are not configured correctly."
+                : reason === "page_not_found"
+                  ? "The target page was not found or is gone."
+                  : reason === "page_unavailable"
+                    ? "The target page returned an error status."
+                    : reason === "invalid_response"
+                      ? "Firecrawl returned a response that did not match the expected structure."
+                      : reason === "request_failed"
+                        ? "The Firecrawl request failed or returned an error status."
+                        : phase === "content_storage"
+                          ? "Saving scraped content or its cleanup record failed."
+                          : phase === "persistence"
+                            ? "Saving the scrape result failed."
+                            : phase === "enrichment_dispatch"
+                              ? "The scrape completed but preparing AI enrichment failed."
+                              : "Scrape processing failed for an unclassified reason.";
     console.error({
       event: "scrape_processing_failed",
       message,
@@ -368,7 +414,7 @@ export async function processScrape(
             : "firecrawl"
           : undefined,
       httpStatus: error instanceof ScrapeError ? error.status : undefined,
-      ...retryDetails(retryable, delay, retryAt, attempts, MAX_ATTEMPTS),
+      ...retryDetails(retryable, delay, retryAt, attempts, null),
       nextAction: !updated.length
         ? "Task state was not updated because the lease was lost, the task completed, or the task was removed."
         : retryable

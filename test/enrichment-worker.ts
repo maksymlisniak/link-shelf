@@ -13,13 +13,25 @@ export default {
     return worker.queue(batch, {
       ...env,
       AI: {
-        run: async () => ({
-          response: {
-            summary: "Integration summary",
-            keyPoints: ["Integration point"],
-            tags: ["Integration"],
-          },
-        }),
+        run: async () => {
+          if (
+            (env as AppEnv["Bindings"] & { AI_FAIL_FIRST_FIVE?: string })
+              .AI_FAIL_FIRST_FIVE
+          ) {
+            const row = await env.DB.prepare(
+              "SELECT attempts FROM link_enrichments LIMIT 1",
+            ).first<{ attempts: number }>();
+            if ((row?.attempts ?? 0) < 5)
+              throw new Error("temporary test failure");
+          }
+          return {
+            response: {
+              summary: "Integration summary",
+              keyPoints: ["Integration point"],
+              tags: ["Integration"],
+            },
+          };
+        },
       },
     });
   },

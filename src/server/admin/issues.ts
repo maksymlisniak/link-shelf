@@ -24,6 +24,10 @@ type Receipt = {
 };
 const failedSql = `SELECT 'scrape' AS task, link_id, scrape_status AS status, scrape_attempts AS attempts, scrape_error AS reason, NULL AS ready_since FROM link_scrapes WHERE scrape_status = 'failed'
 UNION ALL SELECT 'enrichment', link_id, status, attempts, last_error, NULL FROM link_enrichments WHERE status = 'failed'`;
+const repeatedSql = `SELECT 'scrape' AS task, link_id, scrape_status AS status, scrape_attempts AS attempts, scrape_error AS reason, scrape_retry_at AS ready_since FROM link_scrapes WHERE scrape_status = 'pending' AND scrape_attempts >= 5
+UNION ALL SELECT 'enrichment', link_id, status, attempts, last_error, retry_at FROM link_enrichments WHERE status = 'pending' AND attempts >= 5`;
+const recoverySql = `SELECT 'scrape' AS task, link_id, scrape_status AS status, recovery_attempts AS attempts, scrape_error AS reason, recovery_next_at AS ready_since FROM link_scrapes WHERE scrape_status = 'pending' AND recovery_attempts >= 5
+UNION ALL SELECT 'enrichment', link_id, status, recovery_attempts, last_error, recovery_next_at FROM link_enrichments WHERE status = 'pending' AND recovery_attempts >= 5`;
 // Initial tasks do not have a creation timestamp; link creation is an approximate proxy and may predate enrichment.
 const delayedSql = `SELECT 'scrape' AS task, s.link_id, s.scrape_status AS status, s.scrape_attempts AS attempts, s.scrape_error AS reason, COALESCE(s.scrape_retry_at, l.created_at) AS ready_since
 FROM link_scrapes s JOIN links l ON l.id = s.link_id WHERE s.scrape_status = 'pending' AND s.scrape_key IS NOT NULL AND COALESCE(s.scrape_retry_at, l.created_at) <= ? AND (s.scrape_lease_until IS NULL OR s.scrape_lease_until < ?)
@@ -45,9 +49,13 @@ export async function getIssues(
     reviewed,
     failed,
     delayed,
+    repeated,
+    recovery,
     unreviewedCount,
     failedCount,
     delayedCount,
+    repeatedCount,
+    recoveryCount,
   ] = await Promise.all([
     db
       .prepare(
@@ -70,6 +78,16 @@ export async function getIssues(
       .all<Issue>(),
     db
       .prepare(
+        `SELECT * FROM (${repeatedSql}) ORDER BY attempts DESC, link_id LIMIT 100`,
+      )
+      .all<Issue>(),
+    db
+      .prepare(
+        `SELECT * FROM (${recoverySql}) ORDER BY attempts DESC, link_id LIMIT 100`,
+      )
+      .all<Issue>(),
+    db
+      .prepare(
         "SELECT COUNT(*) AS count FROM dead_letter_receipts WHERE reviewed_at IS NULL",
       )
       .first<{ count: number }>(),
@@ -79,6 +97,12 @@ export async function getIssues(
     db
       .prepare(`SELECT COUNT(*) AS count FROM (${delayedSql})`)
       .bind(cutoff, now, cutoff, now)
+      .first<{ count: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM (${repeatedSql})`)
+      .first<{ count: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM (${recoverySql})`)
       .first<{ count: number }>(),
   ]);
   // A numeric link ID can be reused after deletion. Only associate state when the job identity matches.
@@ -105,9 +129,13 @@ export async function getIssues(
     reviewed: await verify(reviewed.results),
     failed: failed.results,
     delayed: delayed.results,
+    repeated: repeated.results,
+    recovery: recovery.results,
     unreviewedCount: unreviewedCount?.count ?? 0,
     failedCount: failedCount?.count ?? 0,
     delayedCount: delayedCount?.count ?? 0,
+    repeatedCount: repeatedCount?.count ?? 0,
+    recoveryCount: recoveryCount?.count ?? 0,
   };
 }
 
@@ -165,6 +193,8 @@ export function renderIssues(data: Awaited<ReturnType<typeof getIssues>>) {
   return `<section aria-labelledby="issues"><h2 id="issues">Background issues</h2><p>Review the current task state and logs before retrying. DLQ records are historical and are not retried automatically.</p>
   <div class="card section"><h3>Unreviewed dead letters <span class="count">${data.unreviewedCount}</span></h3><p>Showing up to 100. Current state may have changed since the message entered the DLQ.</p>${table(receiptHeadings, receiptRows(data.unreviewed, true))}</div>
   <div class="card section"><h3>Failed tasks <span class="count">${data.failedCount}</span></h3><p>Showing up to 100. The database does not record when these failures occurred.</p>${table(issueHeadings, issueRows(data.failed))}</div>
+  <div class="card section"><h3>Repeated failures <span class="count">${data.repeatedCount}</span></h3><p>Pending tasks with at least five failures, including those waiting for their next retry. Showing up to 100.</p>${table(["Task", "Link ID", "Attempts", "Last reason", "Next retry UTC"], issueRows(data.repeated))}</div>
+  <div class="card section"><h3>Repeated recovery dispatch attempts <span class="count">${data.recoveryCount}</span></h3><p>Pending tasks with at least five recovery dispatch attempts without a successful claim. Attempts include failed or uncertain queue sends; investigate the queue and logs. Showing up to 100.</p>${table(["Task", "Link ID", "Dispatch attempts", "Last reason", "Next dispatch UTC"], issueRows(data.recovery))}</div>
   <div class="card section"><h3>Ready but waiting over 30 minutes <span class="count">${data.delayedCount}</span></h3><p>Showing up to 100. Active leases and future retry times are excluded. For tasks without a retry time, link creation is an approximate start time.</p>${table(issueHeadings, issueRows(data.delayed))}</div>
   <div class="card section"><h3>Recently reviewed</h3><p>Showing the latest 20 records.</p>${table([...receiptHeadings.slice(0, -1), "Reviewed UTC"], receiptRows(data.reviewed, false))}</div></section>`;
 }

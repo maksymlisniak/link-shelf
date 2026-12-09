@@ -73,6 +73,30 @@ describe("admin dashboard", () => {
 });
 
 describe("background issue dashboard", () => {
+  it("shows repeatedly failing tasks even while their retry is in the future", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await testDb.database
+      .prepare(
+        "INSERT INTO links(id,user_id,url,title,host) VALUES (9,'u','https://example.com','Example','example.com')",
+      )
+      .run();
+    await testDb.database
+      .prepare(
+        "INSERT INTO link_scrapes(link_id,scrape_status,scrape_key,scrape_attempts,scrape_retry_at,scrape_error) VALUES (9,'pending','job',5,?,'request_failed')",
+      )
+      .bind(now + 21600)
+      .run();
+    const response = await app.request(
+      "/admin",
+      { headers: { Authorization: auth } },
+      env(),
+    );
+    const html = await response.text();
+    expect(html).toContain("Repeated failures");
+    expect(html).toContain(
+      "<td>scrape</td><td>9</td><td>5</td><td>request_failed</td>",
+    );
+  });
   it("shows current task state, excludes future retries and active leases, and escapes stored errors", async () => {
     const now = Math.floor(Date.now() / 1000);
     const db = testDb.database;

@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// Bound the encoded JSON response, including metadata, before parsing it.
+export const MAX_SCRAPE_RESPONSE_BYTES = 4 * 1024 * 1024;
+
 const scrapeResponse = z.object({
   success: z.literal(true),
   data: z.object({
@@ -21,6 +24,7 @@ export class ScrapeError extends Error {
     readonly reason:
       | "request_failed"
       | "invalid_response"
+      | "response_too_large"
       | "page_not_found"
       | "page_unavailable"
       | "configuration_error"
@@ -82,9 +86,35 @@ export async function scrapePage(
       retryAfterSeconds,
     );
   }
-  const parsed = scrapeResponse.safeParse(
-    await response.json().catch(() => null),
-  );
+  let body = "";
+  let bytes = 0;
+  const reader = response.body?.getReader();
+  const decoder = new TextDecoder();
+  try {
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_SCRAPE_RESPONSE_BYTES)
+          throw new ScrapeError("response_too_large", false);
+        body += decoder.decode(value, { stream: true });
+      }
+      body += decoder.decode();
+    }
+  } catch (error) {
+    if (error instanceof ScrapeError) throw error;
+    throw new ScrapeError("request_failed", true);
+  } finally {
+    if (reader) await reader.cancel().catch(() => {});
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    throw new ScrapeError("invalid_response", true);
+  }
+  const parsed = scrapeResponse.safeParse(json);
   if (!parsed.success) throw new ScrapeError("invalid_response", true);
   if (
     parsed.data.data.metadata?.statusCode === 404 ||

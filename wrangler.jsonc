@@ -34,6 +34,8 @@
       },
       {
         "queue": "link-shelf-scrape-dev",
+        "max_batch_size": 1,
+        "max_concurrency": 2,
         "max_retries": 3,
         "dead_letter_queue": "link-shelf-scrape-dev-dlq",
       },
@@ -92,6 +94,8 @@
           },
           {
             "queue": "link-shelf-scrape-production",
+            "max_batch_size": 1,
+            "max_concurrency": 2,
             "max_retries": 3,
             "dead_letter_queue": "link-shelf-scrape-production-dlq",
           },

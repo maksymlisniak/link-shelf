@@ -8,8 +8,94 @@ import { createLinksRoutes } from "../links/routes";
 import type { AppEnv } from "../middlewares/auth";
 import { cleanupScrapeObjects, recoverPendingScrapes } from "./service";
 import { processEnrichment } from "../enrichment/service";
+import { recoverPendingEnrichments } from "../enrichment/dispatch";
 
 describe("scraping integration", () => {
+  it("recovers repeated AI failures through a local queue and cron", async () => {
+    const build = await Bun.build({
+      entrypoints: [`${import.meta.dir}/../../../test/enrichment-worker.ts`],
+      target: "browser",
+    });
+    if (!build.success) throw new Error("Could not build test worker");
+    const mf = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: await build.outputs[0].text(),
+        compatibilityDate: "2026-12-05",
+        d1Databases: ["DB"],
+        r2Buckets: ["SCRAPE_CONTENT"],
+        queueProducers: { ENRICH_QUEUE: "link-shelf-enrich-dev" },
+        queueConsumers: {
+          "link-shelf-enrich-dev": {
+            maxBatchSize: 1,
+            maxBatchTimeout: 1,
+            maxRetries: 3,
+          },
+        },
+        bindings: { AI_FAIL_FIRST_FIVE: "1", AI_DAILY_REQUEST_LIMIT: "20" },
+      }),
+    );
+    try {
+      const database = (await mf.getD1Database("DB")) as unknown as D1Database;
+      await migrate(getDb(database), {
+        migrationsFolder: `${import.meta.dir}/../db/migrations`,
+      });
+      const bucket = await mf.getR2Bucket("SCRAPE_CONTENT");
+      await bucket.put("content", "Page content");
+      await database
+        .prepare(
+          "INSERT INTO links(id,user_id,url,title,host) VALUES (1,'u','https://example.com','Example','example.com')",
+        )
+        .run();
+      await database
+        .prepare(
+          "INSERT INTO link_scrapes(link_id,scrape_status,scrape_content_key) VALUES (1,'complete','content')",
+        )
+        .run();
+      await database
+        .prepare(
+          "INSERT INTO link_enrichments(link_id,content_key) VALUES (1,'content')",
+        )
+        .run();
+      const queue = await mf.getQueueProducer("ENRICH_QUEUE");
+      const env = {
+        DB: database,
+        ENRICH_QUEUE: queue as unknown as AppEnv["Bindings"]["ENRICH_QUEUE"],
+      };
+      for (let attempt = 1; attempt <= 6; attempt++) {
+        await recoverPendingEnrichments(env);
+        let state: {
+          status: string;
+          attempts: number;
+          retry_at: number | null;
+        } | null = null;
+        for (let i = 0; i < 80; i++) {
+          await Bun.sleep(100);
+          state = await database
+            .prepare(
+              "SELECT status,attempts,retry_at FROM link_enrichments WHERE link_id = 1",
+            )
+            .first();
+          if (
+            state &&
+            (state.attempts >= attempt || state.status === "complete")
+          )
+            break;
+        }
+        if (attempt <= 5) {
+          expect(state).toMatchObject({ status: "pending", attempts: attempt });
+          expect(state?.retry_at).toBeTruthy();
+          await database
+            .prepare(
+              "UPDATE link_enrichments SET retry_at = 0 WHERE link_id = 1",
+            )
+            .run();
+        } else expect(state?.status).toBe("complete");
+      }
+    } finally {
+      await mf.dispose();
+    }
+  }, 60000);
   it("retries through the local queue, saves content, and cleans it up", async () => {
     let firecrawlCalls = 0;
     const build = await Bun.build({

@@ -9,8 +9,12 @@ import {
 } from "./generate";
 import { ZodError } from "zod";
 import { errorType, retryDetails } from "../background/logging";
-import { AiTimeoutError, classifyEnrichmentError } from "./errors";
-import { MAX_ATTEMPTS, nextUtcDay, retryDelay } from "../retry";
+import {
+  AiTimeoutError,
+  ContentTooLargeError,
+  classifyEnrichmentError,
+} from "./errors";
+import { nextUtcDay, retryDelay } from "../retry";
 
 export type EnrichmentJob = {
   kind: "enrichment";
@@ -25,6 +29,7 @@ type Env = {
   AI_DAILY_REQUEST_LIMIT?: string;
 };
 const now = () => Math.floor(Date.now() / 1000);
+const MAX_STORED_CONTENT_BYTES = 4 * 1024 * 1024;
 
 // A delay means the queue should redeliver; null means the message is complete.
 export async function processEnrichment(
@@ -42,7 +47,12 @@ export async function processEnrichment(
   );
   const [claimed] = await db
     .update(linkEnrichments)
-    .set({ lease, leaseUntil: time + 300 })
+    .set({
+      lease,
+      leaseUntil: time + 300,
+      recoveryNextAt: null,
+      recoveryAttempts: 0,
+    })
     .where(
       and(
         condition,
@@ -66,6 +76,8 @@ export async function processEnrichment(
       contentMissing = true;
       throw new Error("Scraped content unavailable");
     }
+    if (object.size > MAX_STORED_CONTENT_BYTES)
+      throw new ContentTooLargeError();
     const markdown = await object.text();
     const configured = env.AI_DAILY_REQUEST_LIMIT;
     const limit =
@@ -74,13 +86,14 @@ export async function processEnrichment(
       Number.isSafeInteger(Number(configured))
         ? Number(configured)
         : 5;
-    const day = new Date().toISOString().slice(0, 10);
+    const quotaTime = Date.now();
+    const day = new Date(quotaTime).toISOString().slice(0, 10);
     phase = "quota";
     const reserved = await db.get<{ requests: number }>(
       sql`INSERT INTO ai_user_daily_usage (day, user_id, requests) SELECT ${day}, ${job.userId}, 1 WHERE COALESCE((SELECT requests FROM ai_daily_usage WHERE day = ${day}), 0) < ${limit} ON CONFLICT(day, user_id) DO UPDATE SET requests = ai_user_daily_usage.requests + 1 WHERE ai_user_daily_usage.requests < 15 RETURNING requests`,
     );
     if (!reserved) {
-      const tomorrow = nextUtcDay();
+      const tomorrow = nextUtcDay(quotaTime);
       const deferred = await db
         .update(linkEnrichments)
         .set({
@@ -153,8 +166,7 @@ export async function processEnrichment(
     const failure = classifyEnrichmentError(error, phase);
     const attempts = claimed.attempts + 1;
     const quota = failure.kind === "daily_quota";
-    const retryable =
-      quota || (failure.kind === "temporary" && attempts < MAX_ATTEMPTS);
+    const retryable = quota || failure.kind === "temporary";
     const delay = quota
       ? Math.max(1, nextUtcDay() - now())
       : retryDelay(claimed.attempts);
@@ -177,25 +189,27 @@ export async function processEnrichment(
     const description =
       failure.reason === "invalid_json"
         ? "The AI response could not be parsed as JSON."
-        : failure.reason === "invalid_response"
-          ? "The AI response did not match the expected structure."
-          : failure.reason === "timeout"
-            ? "The AI request exceeded the 240-second processing timeout."
-            : failure.reason === "provider_quota"
-              ? "The AI provider daily quota was reached."
-              : failure.reason === "provider_error"
-                ? "The AI provider returned an error."
-                : failure.reason === "configuration_error"
-                  ? "The AI binding is missing."
-                  : contentMissing
-                    ? "The saved page content was not found in storage."
-                    : phase === "content"
-                      ? "Reading the saved page content failed."
-                      : phase === "quota"
-                        ? "Reserving an AI attempt in the database failed."
-                        : phase === "persistence"
-                          ? "Saving the AI result failed."
-                          : "AI processing failed for an unclassified reason.";
+        : failure.reason === "content_too_large"
+          ? "The saved page content exceeds the processing size limit."
+          : failure.reason === "invalid_response"
+            ? "The AI response did not match the expected structure."
+            : failure.reason === "timeout"
+              ? "The AI request exceeded the 240-second processing timeout."
+              : failure.reason === "provider_quota"
+                ? "The AI provider daily quota was reached."
+                : failure.reason === "provider_error"
+                  ? "The AI provider returned an error."
+                  : failure.reason === "configuration_error"
+                    ? "The AI binding is missing."
+                    : contentMissing
+                      ? "The saved page content was not found in storage."
+                      : phase === "content"
+                        ? "Reading the saved page content failed."
+                        : phase === "quota"
+                          ? "Reserving an AI attempt in the database failed."
+                          : phase === "persistence"
+                            ? "Saving the AI result failed."
+                            : "AI processing failed for an unclassified reason.";
     const issue = error instanceof ZodError ? error.issues[0] : undefined;
     const field =
       issue &&
@@ -221,18 +235,18 @@ export async function processEnrichment(
         error instanceof InvalidModelJsonError ? error.fenced : undefined,
       validationField: field,
       validationCode: issue?.code,
-      countsTowardAttemptLimit: !quota,
-      ...retryDetails(retryable, delay, retryAt, attempts, MAX_ATTEMPTS),
+      incrementsAttemptCount: !quota,
+      ...retryDetails(retryable, delay, retryAt, attempts, null),
       nextAction: !updated.length
         ? "Task state was not updated because the lease was lost or the task was removed."
         : quota
           ? "Cron can resume this task after the next UTC day begins."
           : retryable
-            ? "Queue redelivery or cron recovery can retry after the recorded time."
+            ? "Cron recovery can retry after the recorded time."
             : "Automatic retries stopped; inspect the cause before manually retrying.",
       stateUpdated: updated.length > 0,
     });
-    // Quota recovery is scheduled in D1; avoid holding a delayed queue message overnight.
-    return retryable && !quota ? delay : null;
+    // D1 owns scheduled recovery. Redeliver only if saving state threw an error.
+    return null;
   }
 }

@@ -52,6 +52,47 @@ afterEach(() => {
 });
 
 describe("scrape processing", () => {
+  for (const change of ["delete", "replace lease"] as const) {
+    it(`does not start Firecrawl when ${change} occurs during metadata fetch`, async () => {
+      const db = getDb(testDb.database);
+      const link = await createLink({
+        userId: "user_a",
+        url: "https://example.com",
+        title: "Example",
+        host: "example.com",
+        scrapeStatus: "pending",
+        scrapeKey: "scrapes/test.md",
+      });
+      const provider = mock(async () => new Response(null, { status: 500 }));
+      globalThis.fetch = provider as unknown as typeof fetch;
+      const fetchMetadata = Object.assign(
+        async () => {
+          if (change === "delete")
+            await db.delete(links).where(eq(links.id, link.id));
+          else
+            await db
+              .update(linkScrapes)
+              .set({ scrapeLease: "new-owner" })
+              .where(eq(linkScrapes.linkId, link.id));
+          return new Response(null, { status: 200 });
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+
+      await processScrapeImplementation(
+        { linkId: link.id, userId: "user_a", key: "scrapes/test.md" },
+        {
+          DB: testDb.database,
+          SCRAPE_CONTENT: {} as R2Bucket,
+          FIRECRAWL_API_KEY: "test",
+          metadataFetch: fetchMetadata,
+        },
+      );
+      expect(provider).not.toHaveBeenCalled();
+      const stored = await db.select().from(links).where(eq(links.id, link.id));
+      expect(stored).toHaveLength(change === "delete" ? 0 : 1);
+    });
+  }
   it("recovers pending jobs from D1 after an enqueue failure", async () => {
     const link = await createLink({
       userId: "user_a",
@@ -706,7 +747,7 @@ describe("scrape processing", () => {
 });
 
 describe("scrape retry policy", () => {
-  it("honors Retry-After and stops after the fifth failed attempt", async () => {
+  it("honors Retry-After and keeps retrying temporary failures at a bounded rate", async () => {
     const db = getDb(testDb.database);
     const link = await createLink({
       userId: "user_a",
@@ -750,10 +791,10 @@ describe("scrape retry policy", () => {
       .where(eq(linkScrapes.linkId, link.id))
       .get();
     expect(state).toMatchObject({
-      scrapeStatus: "failed",
+      scrapeStatus: "pending",
       scrapeAttempts: 5,
-      scrapeRetryAt: null,
     });
+    expect(state!.scrapeRetryAt!).toBeGreaterThanOrEqual(before + 21600);
   });
 });
 
@@ -793,7 +834,7 @@ describe("scrape failure logs", () => {
         statusSource: "firecrawl",
         httpStatus: 429,
         attempt: 1,
-        maxAttempts: 5,
+        maxAttempts: null,
         retryable: true,
         stateUpdated: true,
       });

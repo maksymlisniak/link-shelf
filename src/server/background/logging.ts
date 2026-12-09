@@ -12,7 +12,7 @@ export function retryDetails(
   delay: number,
   retryAt: number | null,
   attempt: number,
-  maxAttempts: number,
+  maxAttempts: number | null,
 ) {
   return {
     attempt,

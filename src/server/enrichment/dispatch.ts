@@ -4,6 +4,7 @@ import { getDb } from "../db/db";
 import { linkEnrichments, links } from "../db/schema";
 import type { EnrichmentJob } from "./service";
 import { errorType } from "../background/logging";
+import { recoverExhausted } from "../background/recover-exhausted";
 
 type Queue = { send(job: EnrichmentJob): Promise<void> };
 type Env = { DB: D1Database; ENRICH_QUEUE?: Queue };
@@ -41,6 +42,7 @@ export async function recoverPendingEnrichments(env: {
   DB: D1Database;
   ENRICH_QUEUE: Queue;
 }) {
+  await recoverExhausted(env.DB, "enrichment");
   const db = getDb(env.DB);
   await db.run(
     sql`INSERT INTO link_enrichments (link_id, content_key) SELECT link_id, scrape_content_key FROM link_scrapes WHERE scrape_status = 'complete' AND scrape_content_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM link_enrichments WHERE link_enrichments.link_id = link_scrapes.link_id)`,
@@ -58,6 +60,10 @@ export async function recoverPendingEnrichments(env: {
       and(
         eq(linkEnrichments.status, "pending"),
         or(
+          isNull(linkEnrichments.recoveryNextAt),
+          lte(linkEnrichments.recoveryNextAt, time),
+        ),
+        or(
           isNull(linkEnrichments.leaseUntil),
           lt(linkEnrichments.leaseUntil, time),
         ),
@@ -67,18 +73,49 @@ export async function recoverPendingEnrichments(env: {
     .orderBy(links.createdAt, links.id)
     .limit(100);
   for (const job of pending) {
+    let phase = "reserve_dispatch";
     try {
+      const dispatchTime = Math.floor(Date.now() / 1000);
+      const [marked] = await db
+        .update(linkEnrichments)
+        .set({
+          recoveryNextAt: sql`${dispatchTime} + CASE WHEN ${linkEnrichments.recoveryAttempts} >= 4 THEN 21600 ELSE 900 END`,
+          recoveryAttempts: sql`${linkEnrichments.recoveryAttempts} + 1`,
+        })
+        .where(
+          and(
+            eq(linkEnrichments.linkId, job.linkId),
+            eq(linkEnrichments.contentKey, job.contentKey),
+            eq(linkEnrichments.status, "pending"),
+            or(
+              isNull(linkEnrichments.recoveryNextAt),
+              lte(linkEnrichments.recoveryNextAt, dispatchTime),
+            ),
+            or(
+              isNull(linkEnrichments.leaseUntil),
+              lt(linkEnrichments.leaseUntil, dispatchTime),
+            ),
+            or(
+              isNull(linkEnrichments.retryAt),
+              lte(linkEnrichments.retryAt, dispatchTime),
+            ),
+          ),
+        )
+        .returning({ id: linkEnrichments.linkId });
+      if (!marked) continue;
+      phase = "enqueue";
       await env.ENRICH_QUEUE.send({ kind: "enrichment", ...job });
     } catch (error) {
       console.error({
         event: "ai_enrichment_recovery_enqueue_failed",
-        message: "Cron could not enqueue a pending AI task.",
+        message: "Cron could not reserve or enqueue a pending AI task.",
+        phase,
         linkId: job.linkId,
         errorType: errorType(error),
         nextAction:
           "The task remains in D1; a later cron run can retry delivery.",
       });
-      throw error;
+      // Continue to other jobs; this job becomes eligible after its dispatch delay.
     }
   }
 }

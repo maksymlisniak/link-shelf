@@ -2,6 +2,7 @@ import { ZodError } from "zod";
 import { InvalidModelJsonError } from "./generate";
 
 export class AiTimeoutError extends Error {}
+export class ContentTooLargeError extends Error {}
 
 type Classification = {
   reason: string;
@@ -29,6 +30,8 @@ export function classifyEnrichmentError(
   error: unknown,
   phase: string,
 ): Classification {
+  if (error instanceof ContentTooLargeError)
+    return { reason: "content_too_large", kind: "permanent" };
   if (phase === "configuration")
     return { reason: "configuration_error", kind: "permanent" };
   if (error instanceof AiTimeoutError)

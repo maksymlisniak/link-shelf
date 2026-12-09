@@ -174,6 +174,8 @@ export function createLinksRoutes() {
           scrapeLease: null,
           scrapeLeaseUntil: null,
           scrapeError: null,
+          recoveryNextAt: null,
+          recoveryAttempts: 0,
         })
         .where(
           and(
@@ -209,6 +211,8 @@ export function createLinksRoutes() {
           lease: null,
           leaseUntil: null,
           lastError: null,
+          recoveryNextAt: null,
+          recoveryAttempts: 0,
         })
         .where(
           and(

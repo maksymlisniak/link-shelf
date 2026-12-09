@@ -12,6 +12,9 @@ import {
 } from "../db/schema";
 import { processEnrichment, type EnrichmentJob } from "./service";
 import { dispatchEnrichment, recoverPendingEnrichments } from "./dispatch";
+import worker from "../index";
+import type { MessageBatch } from "@cloudflare/workers-types";
+import type { AppEnv } from "../middlewares/auth";
 
 async function processPendingEnrichments(
   env: Parameters<typeof processEnrichment>[1],
@@ -30,6 +33,236 @@ async function processPendingEnrichments(
 
 const testDb = useTestDatabase();
 describe("background enrichment", () => {
+  it("acknowledges persisted transient failures and recovers after queue retry limit", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "alice",
+        url: "https://example.com",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({ linkId: link.id, contentKey: "content" });
+    const job = {
+      kind: "enrichment" as const,
+      linkId: link.id,
+      userId: "alice",
+      contentKey: "content",
+    };
+    let attempts = 0;
+    const run = mock(async () => {
+      if (++attempts <= 5) throw new Error("transient");
+      return { response: { summary: "Recovered", keyPoints: [], tags: [] } };
+    });
+    const ack = mock(() => {}),
+      retry = mock(() => {});
+    const env = {
+      DB: testDb.database,
+      SCRAPE_CONTENT: { get: async () => ({ text: async () => "content" }) },
+      AI: { run },
+      AI_DAILY_REQUEST_LIMIT: "20",
+    } as unknown as AppEnv["Bindings"];
+    for (let i = 0; i < 6; i++) {
+      await worker.queue(
+        {
+          queue: "link-shelf-enrich-dev",
+          messages: [{ body: job, attempts: 1, ack, retry }],
+        } as unknown as MessageBatch<typeof job>,
+        env,
+      );
+      await db
+        .update(linkEnrichments)
+        .set({ retryAt: 0 })
+        .where(eq(linkEnrichments.linkId, link.id));
+    }
+    expect(ack).toHaveBeenCalledTimes(6);
+    expect(retry).not.toHaveBeenCalled();
+    expect(await db.select().from(linkEnrichments)).toMatchObject([
+      { status: "complete", summary: "Recovered" },
+    ]);
+  });
+  it("keeps recovering a temporary failure after five attempts", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "alice",
+        url: "https://example.com",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({ linkId: link.id, contentKey: "content", attempts: 4 });
+    const run = mock(async () => {
+      throw new Error("transient");
+    });
+    const job = {
+      kind: "enrichment" as const,
+      linkId: link.id,
+      userId: "alice",
+      contentKey: "content",
+    };
+    const env = {
+      DB: testDb.database,
+      SCRAPE_CONTENT: {
+        get: async () => ({ text: async () => "content" }),
+      } as unknown as R2Bucket,
+      AI: { run },
+    };
+    expect(await processEnrichment(job, env)).toBeNull();
+    const [deferred] = await db.select().from(linkEnrichments);
+    expect(deferred.retryAt!).toBeGreaterThanOrEqual(
+      Math.floor(Date.now() / 1000) + 21599,
+    );
+    expect([deferred]).toMatchObject([{ status: "pending", attempts: 5 }]);
+    await db
+      .update(linkEnrichments)
+      .set({ retryAt: 0 })
+      .where(eq(linkEnrichments.linkId, link.id));
+    await processEnrichment(job, {
+      ...env,
+      AI: {
+        run: async () => ({
+          response: { summary: "Recovered", keyPoints: [], tags: [] },
+        }),
+      },
+    });
+    expect(await db.select().from(linkEnrichments)).toMatchObject([
+      { status: "complete", summary: "Recovered" },
+    ]);
+  });
+  it("defers to the quota day's next midnight when reservation crosses midnight", async () => {
+    const database = testDb.database;
+    const db = getDb(database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "alice",
+        url: "https://example.com",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({ linkId: link.id, contentKey: "content" });
+    await database
+      .prepare("INSERT INTO ai_daily_usage(day, requests) VALUES (?, 1)")
+      .bind("2030-01-01")
+      .run();
+    let time = Date.UTC(2030, 0, 1, 23, 59, 59);
+    const clock = spyOn(Date, "now").mockImplementation(() => time);
+    const wrapped = new Proxy(database, {
+      get(target, key) {
+        if (key !== "prepare") {
+          const value = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (query: string) => {
+          const statement = target.prepare(query);
+          if (!query.startsWith("INSERT INTO ai_user_daily_usage"))
+            return statement;
+          return new Proxy(statement, {
+            get(statementTarget, statementKey) {
+              if (statementKey !== "bind")
+                return Reflect.get(
+                  statementTarget,
+                  statementKey,
+                  statementTarget,
+                );
+              return (...values: unknown[]) => {
+                const bound = statementTarget.bind(...values);
+                return new Proxy(bound, {
+                  get(boundTarget, boundKey) {
+                    if (boundKey === "all")
+                      return async () => {
+                        const result = await boundTarget.all();
+                        time = Date.UTC(2030, 0, 2, 0, 0, 1);
+                        return result;
+                      };
+                    const value = Reflect.get(
+                      boundTarget,
+                      boundKey,
+                      boundTarget,
+                    );
+                    return typeof value === "function"
+                      ? value.bind(boundTarget)
+                      : value;
+                  },
+                });
+              };
+            },
+          });
+        };
+      },
+    });
+    try {
+      await processEnrichment(
+        {
+          kind: "enrichment",
+          linkId: link.id,
+          userId: "alice",
+          contentKey: "content",
+        },
+        {
+          DB: wrapped,
+          SCRAPE_CONTENT: {
+            get: async () => ({ size: 4, text: async () => "test" }),
+          } as unknown as R2Bucket,
+          AI: { run: async () => ({}) },
+          AI_DAILY_REQUEST_LIMIT: "1",
+        },
+      );
+    } finally {
+      clock.mockRestore();
+    }
+    const [job] = await db.select().from(linkEnrichments);
+    expect(job.retryAt).toBe(Date.UTC(2030, 0, 2) / 1000);
+    expect(job.lastError).toBe("local_quota");
+  });
+  it("rejects oversized stored content before reading or calling AI", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "alice",
+        url: "https://example.com",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({ linkId: link.id, contentKey: "content" });
+    const text = mock(async () => "too large");
+    const run = mock(async () => ({}));
+    await processEnrichment(
+      {
+        kind: "enrichment",
+        linkId: link.id,
+        userId: "alice",
+        contentKey: "content",
+      },
+      {
+        DB: testDb.database,
+        SCRAPE_CONTENT: {
+          get: async () => ({ size: 4 * 1024 * 1024 + 1, text }),
+        } as unknown as R2Bucket,
+        AI: { run },
+      },
+    );
+    expect(text).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(await db.select().from(linkEnrichments)).toMatchObject([
+      { status: "failed", lastError: "content_too_large" },
+    ]);
+  });
   it("recovers after enqueue failure and respects retry and lease times", async () => {
     const db = getDb(testDb.database);
     const [link] = await db
@@ -89,10 +322,13 @@ describe("background enrichment", () => {
       .where(eq(linkEnrichments.linkId, link.id));
     await recoverPendingEnrichments(recovery);
     await recoverPendingEnrichments(recovery);
-    expect(sent).toEqual([
-      { kind: "enrichment", ...job },
-      { kind: "enrichment", ...job },
-    ]);
+    expect(sent).toEqual([{ kind: "enrichment", ...job }]);
+    await db
+      .update(linkEnrichments)
+      .set({ recoveryNextAt: 0 })
+      .where(eq(linkEnrichments.linkId, link.id));
+    await recoverPendingEnrichments(recovery);
+    expect(sent).toHaveLength(2);
     expect(await db.select().from(linkEnrichments)).toHaveLength(1);
   });
 
@@ -395,7 +631,7 @@ describe("background enrichment", () => {
       contentKey: "content",
     };
     const env = { DB: testDb.database, SCRAPE_CONTENT: bucket, AI: { run } };
-    expect(await processEnrichment(job, env)).toBeWithin(60, 120);
+    expect(await processEnrichment(job, env)).toBeNull();
     await db
       .update(linkEnrichments)
       .set({ retryAt: 0 })
@@ -762,7 +998,7 @@ describe("background failure logs", () => {
         category: "invalid_json",
         message: "The AI response could not be parsed as JSON.",
         attempt: 1,
-        maxAttempts: 5,
+        maxAttempts: null,
         retryable: true,
         responseChars: output.length,
         responseWasFenced: false,

@@ -36,12 +36,12 @@ Search matches words and word prefixes across the URL, title, host, description,
 | --- | --- |
 | Save requests | 10 attempts per user per 60 seconds; approximate per Cloudflare location |
 | Incoming JSON / URL | 8 KiB per body; 2,048 characters per URL |
-| Page metadata fetch | 10 seconds, up to 5 redirects and 1 MiB of HTML |
+| Page metadata fetch | Up to 2 concurrent scrape consumer invocations per queue; 10 seconds, up to 5 redirects and 1 MiB of HTML per fetch |
 | Pagination / export | Up to 100 links per page / 10,000 links per export |
-| Firecrawl | 2 concurrent requests and 10 requests per minute per D1 database; configurable in `wrangler.jsonc` |
+| Firecrawl | 2 concurrent requests and 10 requests per minute per D1 database; configurable in `wrangler.jsonc`; response JSON up to 4 MiB |
 | AI enrichment | 50 attempts per UTC day per D1 database, locally and in production; configurable with `AI_DAILY_REQUEST_LIMIT` |
-| AI input / output | First 12,000 Markdown characters; maximum 768 output tokens |
-| AI retries | Up to 5 processing attempts; temporary failures use increasing delays |
+| AI input / output | Stored Markdown up to 4 MiB; first 12,000 Markdown characters; maximum 768 output tokens |
+| Background retries | Temporary failures use increasing delays, followed by retries at least 6 hours apart per task; permanent failures stop |
 
 Limits per D1 database do not cover other applications or environments sharing the same Firecrawl or Cloudflare account. The AI request limit does not guarantee staying within the Workers AI free allowance. Cloudflare, Firecrawl, and Clerk also impose their own plan limits.
 
@@ -58,7 +58,7 @@ Limits per D1 database do not cover other applications or environments sharing t
 
 Link endpoints require a Clerk session token and are scoped to the authenticated user. Retry accepts only failed tasks, resets their attempt count, and returns `202` after scheduling. If queue delivery fails, cron retries it. There is currently no retry button in the UI.
 
-Temporary provider failures are retried up to five processing attempts with exponential backoff and jitter; Firecrawl `Retry-After` is respected for supported values. Permanent failures stop immediately. Workers AI daily quota errors wait until the next UTC day without consuming a retry attempt. A safe reason code and attempt count are stored in D1; they do not contain provider messages.
+Temporary failures are retried automatically with increasing delays and jitter; after the initial attempts, retries are at least 6 hours apart per task. Firecrawl `Retry-After` is respected for supported values. Permanent failures stop. Workers AI daily quota errors wait until the next UTC day without consuming a retry attempt. A safe reason code and attempt count are stored in D1; they do not contain provider messages. Cron reschedules previously exhausted tasks only when their stored reason is known to be temporary; other failed tasks remain available for investigation.
 
 ## Background processing logs
 
@@ -76,7 +76,7 @@ Each user may reserve up to 15 AI attempts per UTC day; the application-wide lim
 
 The scrape and enrichment DLQs have consumers that save a receipt to `dead_letter_receipts` and acknowledge the message only after D1 succeeds. A repeated delivery is deduplicated by queue and message ID. A receipt contains the queue message ID, task type, link ID, receipt/review timestamps, and a one-way fingerprint of the job identity; it does not contain message payloads, URLs, owner IDs, page contents, or credentials. Records remain in D1 until removed by an administrator. A missing or malformed job identity is retained as unverified. DLQ storage errors are logged as `dead_letter_record_failed` and retried after 15 minutes, subject to the queue's configured retention and retry limits; a prolonged D1 outage can still cause loss after expiry.
 
-1. Open `/admin` and review unreviewed dead-letter receipts, failed tasks, and tasks ready for at least 30 minutes. Initial tasks lack a task-creation timestamp: their link creation time is only an approximation and can make a task appear older than it is. Active leases and future retry times are excluded.
+1. Open `/admin` and review unreviewed dead-letter receipts, failed tasks, repeatedly failing tasks, and tasks ready for at least 30 minutes. Initial tasks lack a task-creation timestamp: their link creation time is only an approximation and can make a task appear older than it is. Active leases and future retry times are excluded from the ready-but-waiting list.
 2. A DLQ receipt is historical. Its current status and reason appear only if the stored job fingerprint matches the current task; a deleted, replaced, or unidentifiable task is marked unverified. DLQ messages do not include the underlying error. Search Workers Logs using the task type and link ID, and check the current task state before acting.
 3. Fix the cause first. Do not blindly replay a DLQ message: cron may have completed or retried the task. If a failed task still needs a retry, an authenticated owner can use the existing `POST /api/links/:id/retry/:stage` endpoint. Mark the receipt reviewed after investigation; this does not change or retry the task.
 4. If D1 is unavailable, the dashboard and receipt storage can also be unavailable. Inspect the DLQs in Cloudflare before their message-retention period expires. The DLQ consumers have a 15-minute retry delay and a maximum of 100 retries, but neither extends queue retention. There are no automatic notifications.
