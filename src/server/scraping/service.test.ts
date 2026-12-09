@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { eq } from "drizzle-orm";
 import { useTestDatabase } from "../../../test/database";
@@ -746,5 +746,61 @@ describe("scrape retry policy", () => {
       scrapeAttempts: 5,
       scrapeRetryAt: null,
     });
+  });
+});
+
+describe("scrape failure logs", () => {
+  it("identifies provider rate limiting and the saved retry without exposing private data", async () => {
+    const db = getDb(testDb.database);
+    const link = await createLink({
+      userId: "private-user",
+      url: "https://example.com/private-path",
+      title: "Example",
+      host: "example.com",
+      scrapeStatus: "pending",
+      scrapeKey: "private-key",
+    });
+    globalThis.fetch = mock(
+      async () =>
+        new Response("private provider body", {
+          status: 429,
+          headers: { "Retry-After": "900" },
+        }),
+    ) as unknown as typeof fetch;
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await processScrape(
+        { linkId: link.id, userId: "private-user", key: "private-key" },
+        {
+          DB: testDb.database,
+          SCRAPE_CONTENT: {} as R2Bucket,
+          FIRECRAWL_API_KEY: "private-secret",
+        },
+      );
+      const log = spy.mock.calls[0][0] as Record<string, unknown>;
+      expect(log).toMatchObject({
+        event: "scrape_processing_failed",
+        linkId: link.id,
+        phase: "provider_request",
+        statusSource: "firecrawl",
+        httpStatus: 429,
+        attempt: 1,
+        maxAttempts: 5,
+        retryable: true,
+        stateUpdated: true,
+      });
+      const state = await db
+        .select()
+        .from(linkScrapes)
+        .where(eq(linkScrapes.linkId, link.id))
+        .get();
+      expect(log.retryAt).toBe(
+        new Date(state!.scrapeRetryAt! * 1000).toISOString(),
+      );
+      expect(log.retryDelaySeconds as number).toBeGreaterThanOrEqual(900);
+      expect(JSON.stringify(log)).not.toContain("private");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

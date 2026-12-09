@@ -3,6 +3,7 @@ import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { linkEnrichments, links } from "../db/schema";
 import type { EnrichmentJob } from "./service";
+import { errorType } from "../background/logging";
 
 type Queue = { send(job: EnrichmentJob): Promise<void> };
 type Env = { DB: D1Database; ENRICH_QUEUE?: Queue };
@@ -17,13 +18,22 @@ export async function dispatchEnrichment(
     sql`INSERT INTO link_enrichments (link_id, content_key) SELECT link_id, scrape_content_key FROM link_scrapes WHERE link_id = ${job.linkId} AND scrape_content_key = ${job.contentKey} ON CONFLICT(link_id) DO NOTHING`,
   );
   if (!env.ENRICH_QUEUE) return;
+  let phase = "check_pending";
   try {
     const pending = await db.get(
       sql`SELECT link_id FROM link_enrichments WHERE link_id = ${job.linkId} AND content_key = ${job.contentKey} AND status = 'pending'`,
     );
+    phase = "enqueue";
     if (pending) await env.ENRICH_QUEUE.send({ kind: "enrichment", ...job });
-  } catch {
-    console.error({ event: "ai_enrichment_enqueue_failed" });
+  } catch (error) {
+    console.error({
+      event: "ai_enrichment_enqueue_failed",
+      message: "Could not check or enqueue AI enrichment after a scrape.",
+      phase,
+      errorType: errorType(error),
+      linkId: job.linkId,
+      nextAction: "The task remains in D1; cron can retry delivery.",
+    });
   }
 }
 
@@ -56,6 +66,19 @@ export async function recoverPendingEnrichments(env: {
     )
     .orderBy(links.createdAt, links.id)
     .limit(100);
-  for (const job of pending)
-    await env.ENRICH_QUEUE.send({ kind: "enrichment", ...job });
+  for (const job of pending) {
+    try {
+      await env.ENRICH_QUEUE.send({ kind: "enrichment", ...job });
+    } catch (error) {
+      console.error({
+        event: "ai_enrichment_recovery_enqueue_failed",
+        message: "Cron could not enqueue a pending AI task.",
+        linkId: job.linkId,
+        errorType: errorType(error),
+        nextAction:
+          "The task remains in D1; a later cron run can retry delivery.",
+      });
+      throw error;
+    }
+  }
 }

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { adminRoutes } from "./admin/routes";
+import { errorType } from "./background/logging";
 import { createLinksRoutes } from "./links/routes";
 import {
   authenticateWithClerk,
@@ -28,17 +29,36 @@ app.use("/api/links/*", async (c, next) => {
 app.use("/api/links/*", checkAuthConfig, authenticateWithClerk, requireUser);
 app.route("/api/links", createLinksRoutes());
 
+async function scheduledStep(name: string, run: () => Promise<void>) {
+  try {
+    await run();
+  } catch (error) {
+    console.error({
+      event: "background_scheduled_step_failed",
+      message: "A scheduled background maintenance step failed.",
+      step: name,
+      errorType: errorType(error),
+      nextAction: "The next scheduled run can try this step again.",
+    });
+    throw error;
+  }
+}
+
 export { app };
 export default {
   fetch: app.fetch,
   async scheduled(_event: unknown, env: AppEnv["Bindings"]) {
     try {
-      await recoverPendingScrapes(env);
+      await scheduledStep("recover_scrapes", () => recoverPendingScrapes(env));
     } finally {
       try {
-        await cleanupScrapeObjects(env);
+        await scheduledStep("cleanup_scrape_objects", () =>
+          cleanupScrapeObjects(env),
+        );
       } finally {
-        await recoverPendingEnrichments(env);
+        await scheduledStep("recover_enrichments", () =>
+          recoverPendingEnrichments(env),
+        );
       }
     }
   },
@@ -56,9 +76,31 @@ export default {
           await processScrape(message.body as ScrapeJob, env);
           message.ack();
         }
-      } catch {
-        // If D1 could not persist the outcome, let Queues redeliver the message.
-        console.error({ event: "scrape_state_update_failed" });
+      } catch (error) {
+        // If a task could not persist its outcome, let Queues redeliver the message.
+        const body: unknown = message.body;
+        const record =
+          body && typeof body === "object"
+            ? (body as { kind?: unknown; linkId?: unknown })
+            : undefined;
+        console.error({
+          event: "background_queue_processing_failed",
+          message:
+            "A queue message could not be processed or its outcome could not be saved.",
+          task:
+            record?.kind === "enrichment" ? "enrichment" : "scrape_or_unknown",
+          linkId:
+            typeof record?.linkId === "number" &&
+            Number.isSafeInteger(record.linkId)
+              ? record.linkId
+              : undefined,
+          queue: batch.queue,
+          deliveryAttempt: message.attempts,
+          errorType: errorType(error),
+          retryDelaySeconds: 60,
+          nextAction:
+            "The queue will retry delivery; its configured retry and dead-letter limits apply.",
+        });
         message.retry({ delaySeconds: 60 });
       }
     }

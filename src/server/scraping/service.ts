@@ -11,6 +11,7 @@ import { scrapePage, ScrapeError } from "./firecrawl";
 import type { EnrichmentJob } from "../enrichment/service";
 import { dispatchEnrichment } from "../enrichment/dispatch";
 import { MAX_ATTEMPTS, retryDelay } from "../retry";
+import { errorType, retryDetails } from "../background/logging";
 
 export type ScrapeJob = { linkId: number; userId: string; key: string };
 const LEASE_SECONDS = 120;
@@ -42,12 +43,25 @@ export async function recoverPendingScrapes(env: {
     .orderBy(links.createdAt, links.id)
     .limit(100);
   for (const link of pending)
-    if (link.key)
-      await env.SCRAPE_QUEUE.send({
-        linkId: link.id,
-        userId: link.userId,
-        key: link.key,
-      });
+    if (link.key) {
+      try {
+        await env.SCRAPE_QUEUE.send({
+          linkId: link.id,
+          userId: link.userId,
+          key: link.key,
+        });
+      } catch (error) {
+        console.error({
+          event: "scrape_recovery_enqueue_failed",
+          message: "Cron could not enqueue a pending scrape task.",
+          linkId: link.id,
+          errorType: errorType(error),
+          nextAction:
+            "The task remains in D1; a later cron run can retry delivery.",
+        });
+        throw error;
+      }
+    }
 }
 
 export async function cleanupScrapeObjects(env: {
@@ -125,6 +139,7 @@ export async function processScrape(
     eq(linkScrapes.scrapeLease, lease),
   );
   const contentKey = `${job.key}/${lease}`;
+  let phase = "load_link";
   try {
     const link = await db
       .select()
@@ -132,6 +147,7 @@ export async function processScrape(
       .where(and(eq(links.id, job.linkId), eq(links.userId, job.userId)))
       .get();
     if (!link) return;
+    phase = "configuration";
     if (!env.FIRECRAWL_API_KEY)
       throw new ScrapeError("configuration_error", false);
     const parseLimit = (value: string | undefined, fallback: number) => {
@@ -142,6 +158,7 @@ export async function processScrape(
     };
     const concurrency = parseLimit(env.FIRECRAWL_MAX_CONCURRENCY, 2);
     const rpm = parseLimit(env.FIRECRAWL_REQUESTS_PER_MINUTE, 10);
+    phase = "provider_quota";
     const timestamp = Date.now();
     await db
       .delete(firecrawlReservations)
@@ -169,6 +186,7 @@ export async function processScrape(
         .where(owned);
       return;
     }
+    phase = "provider_request";
     let data: Awaited<ReturnType<typeof scrapePage>>;
     try {
       data = await scrapePage(link.url, env.FIRECRAWL_API_KEY);
@@ -192,6 +210,7 @@ export async function processScrape(
         /* Keep the existing image. */
       }
     }
+    phase = "content_storage";
     await db
       .insert(scrapeCleanup)
       .values({ key: contentKey, notBefore: now() + CLEANUP_DELAY_SECONDS });
@@ -199,6 +218,7 @@ export async function processScrape(
       httpMetadata: { contentType: "text/markdown; charset=utf-8" },
     });
     const completed = sql`exists (select 1 from ${linkScrapes} where ${linkScrapes.linkId} = ${links.id} and ${linkScrapes.scrapeContentKey} = ${contentKey})`;
+    phase = "persistence";
     await db.batch([
       db
         .update(linkScrapes)
@@ -235,6 +255,7 @@ export async function processScrape(
           ),
         ),
     ]);
+    phase = "enrichment_dispatch";
     await dispatchEnrichment(env, {
       linkId: job.linkId,
       userId: job.userId,
@@ -255,25 +276,58 @@ export async function processScrape(
       error instanceof ScrapeError && error.status
         ? `${reason}:${error.status}`
         : reason;
-    await db
+    const retryAt = retryable ? now() + delay : null;
+    const updated = await db
       .update(linkScrapes)
       .set({
         scrapeLease: null,
         scrapeLeaseUntil: null,
         scrapeStatus: retryable ? "pending" : "failed",
         scrapeAttempts: attempts,
-        scrapeRetryAt: retryable ? now() + delay : null,
+        scrapeRetryAt: retryAt,
         scrapeError: code,
       })
-      .where(owned);
+      .where(owned)
+      .returning({ linkId: linkScrapes.linkId });
+    const message =
+      reason === "configuration_error"
+        ? "Firecrawl credentials or request limits are not configured correctly."
+        : reason === "page_not_found"
+          ? "The target page was not found or is gone."
+          : reason === "page_unavailable"
+            ? "The target page returned an error status."
+            : reason === "invalid_response"
+              ? "Firecrawl returned a response that did not match the expected structure."
+              : reason === "request_failed"
+                ? "The Firecrawl request failed or returned an error status."
+                : phase === "content_storage"
+                  ? "Saving scraped content or its cleanup record failed."
+                  : phase === "persistence"
+                    ? "Saving the scrape result failed."
+                    : phase === "enrichment_dispatch"
+                      ? "The scrape completed but preparing AI enrichment failed."
+                      : "Scrape processing failed for an unclassified reason.";
     console.error({
       event: "scrape_processing_failed",
+      message,
       linkId: job.linkId,
+      phase,
       reason,
-      providerStatus: error instanceof ScrapeError ? error.status : undefined,
-      attempt: attempts,
-      retryable,
-      retryDelaySeconds: retryable ? delay : null,
+      errorType: errorType(error),
+      statusSource:
+        error instanceof ScrapeError && error.status
+          ? reason === "page_not_found" || reason === "page_unavailable"
+            ? "target_page"
+            : "firecrawl"
+          : undefined,
+      httpStatus: error instanceof ScrapeError ? error.status : undefined,
+      ...retryDetails(retryable, delay, retryAt, attempts, MAX_ATTEMPTS),
+      nextAction: !updated.length
+        ? "Task state was not updated because the lease was lost, the task completed, or the task was removed."
+        : retryable
+          ? "Cron recovery can retry after the recorded time."
+          : "Automatic retries stopped; inspect the cause before manually retrying.",
+      stateUpdated: updated.length > 0,
     });
   }
 }

@@ -1,4 +1,7 @@
 import { ZodError } from "zod";
+import { InvalidModelJsonError } from "./generate";
+
+export class AiTimeoutError extends Error {}
 
 type Classification = {
   reason: string;
@@ -28,9 +31,11 @@ export function classifyEnrichmentError(
 ): Classification {
   if (phase === "configuration")
     return { reason: "configuration_error", kind: "permanent" };
+  if (error instanceof AiTimeoutError)
+    return { reason: "timeout", kind: "temporary" };
   if (error instanceof ZodError)
     return { reason: "invalid_response", kind: "temporary" };
-  if (error instanceof SyntaxError)
+  if (error instanceof InvalidModelJsonError)
     return { reason: "invalid_json", kind: "temporary" };
   if (phase === "ai" && error && typeof error === "object") {
     const value = error as { code?: unknown; message?: unknown };

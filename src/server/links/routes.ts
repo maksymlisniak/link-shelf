@@ -137,7 +137,12 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
       try {
         await c.env.SCRAPE_QUEUE.send({ linkId: saved.id, userId, key });
       } catch {
-        console.error({ event: "scrape_enqueue_failed" });
+        console.error({
+          event: "scrape_enqueue_failed",
+          message: "Could not enqueue a scrape task.",
+          linkId: saved.id,
+          nextAction: "The task remains in D1; cron can retry delivery.",
+        });
         return c.json(saved, 201);
       }
       return c.json(saved, 201);
@@ -193,7 +198,12 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
           key: job.key,
         });
       } catch {
-        console.error({ event: "scrape_enqueue_failed" });
+        console.error({
+          event: "scrape_enqueue_failed",
+          message: "Could not enqueue a manually retried scrape task.",
+          linkId: parsed.data,
+          nextAction: "The task remains in D1; cron can retry delivery.",
+        });
       }
     } else {
       const [job] = await db
@@ -223,7 +233,12 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
           contentKey: job.contentKey,
         });
       } catch {
-        console.error({ event: "ai_enrichment_enqueue_failed" });
+        console.error({
+          event: "ai_enrichment_enqueue_failed",
+          message: "Could not enqueue a manually retried AI task.",
+          linkId: parsed.data,
+          nextAction: "The task remains in D1; cron can retry delivery.",
+        });
       }
     }
     return c.json({ status: "pending" }, 202);

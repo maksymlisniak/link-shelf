@@ -46,6 +46,15 @@ const responseFormat = {
   },
 };
 
+export class InvalidModelJsonError extends Error {
+  constructor(
+    readonly responseChars: number,
+    readonly fenced: boolean,
+  ) {
+    super("The model response is not valid JSON");
+  }
+}
+
 export async function generateEnrichment(
   markdown: string,
   _existingTags: string[],
@@ -71,9 +80,20 @@ export async function generateEnrichment(
     typeof response === "string"
       ? response.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```\s*$/i, "$1")
       : response;
-  const parsed = resultSchema.parse(
-    typeof json === "string" ? JSON.parse(json) : json,
-  );
+  let value: unknown = json;
+  if (typeof json === "string") {
+    try {
+      value = JSON.parse(json);
+    } catch (error) {
+      if (error instanceof SyntaxError)
+        throw new InvalidModelJsonError(
+          json.length,
+          typeof response === "string" && response.trim().startsWith("```"),
+        );
+      throw error;
+    }
+  }
+  const parsed = resultSchema.parse(value);
   const words = markdown.trim().split(/\s+/u).filter(Boolean).length;
   return {
     ...parsed,

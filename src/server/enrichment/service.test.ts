@@ -1,4 +1,4 @@
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it, mock, spyOn } from "bun:test";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { eq } from "drizzle-orm";
 import { useTestDatabase } from "../../../test/database";
@@ -671,14 +671,12 @@ describe("atomic quota reservation", () => {
         })),
       )
       .returning();
-    await db
-      .insert(linkEnrichments)
-      .values(
-        created.map((link) => ({
-          linkId: link.id,
-          contentKey: `content-${link.id}`,
-        })),
-      );
+    await db.insert(linkEnrichments).values(
+      created.map((link) => ({
+        linkId: link.id,
+        contentKey: `content-${link.id}`,
+      })),
+    );
     const run = mock(async () => ({
       response: { summary: "Summary", keyPoints: [], tags: [] },
     }));
@@ -719,5 +717,66 @@ describe("atomic quota reservation", () => {
         .bind(day, "alice")
         .first(),
     ).toMatchObject({ requests: 15 });
+  });
+});
+
+describe("background failure logs", () => {
+  it("explains malformed model JSON and its retry without logging response content", async () => {
+    const db = getDb(testDb.database);
+    const [link] = await db
+      .insert(links)
+      .values({
+        userId: "alice",
+        url: "https://example.com",
+        title: "Example",
+        host: "example.com",
+      })
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values({ linkId: link.id, contentKey: "private-content-key" });
+    const output = '{"summary":"private model output';
+    const bucket = {
+      get: async () => ({ text: async () => "private page content" }),
+    } as unknown as R2Bucket;
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await processEnrichment(
+        {
+          kind: "enrichment",
+          linkId: link.id,
+          userId: "alice",
+          contentKey: "private-content-key",
+        },
+        {
+          DB: testDb.database,
+          SCRAPE_CONTENT: bucket,
+          AI: { run: async () => ({ response: output }) },
+        },
+      );
+      const log = spy.mock.calls[0][0] as Record<string, unknown>;
+      expect(log).toMatchObject({
+        event: "ai_enrichment_failed",
+        linkId: link.id,
+        phase: "ai",
+        category: "invalid_json",
+        message: "The AI response could not be parsed as JSON.",
+        attempt: 1,
+        maxAttempts: 5,
+        retryable: true,
+        responseChars: output.length,
+        responseWasFenced: false,
+        stateUpdated: true,
+      });
+      const state = await db
+        .select()
+        .from(linkEnrichments)
+        .where(eq(linkEnrichments.linkId, link.id))
+        .get();
+      expect(log.retryAt).toBe(new Date(state!.retryAt! * 1000).toISOString());
+      expect(JSON.stringify(log)).not.toContain("private");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

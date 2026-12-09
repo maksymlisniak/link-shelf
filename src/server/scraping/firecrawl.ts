@@ -87,7 +87,11 @@ export async function scrapePage(
     parsed.data.data.metadata?.statusCode === 404 ||
     parsed.data.data.metadata?.statusCode === 410
   )
-    throw new ScrapeError("page_not_found", false);
+    throw new ScrapeError(
+      "page_not_found",
+      false,
+      parsed.data.data.metadata?.statusCode,
+    );
   const status = parsed.data.data.metadata?.statusCode;
   if (status && status >= 400)
     throw new ScrapeError(

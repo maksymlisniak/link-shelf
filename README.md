@@ -60,6 +60,12 @@ Link endpoints require a Clerk session token and are scoped to the authenticated
 
 Temporary provider failures are retried up to five processing attempts with exponential backoff and jitter; Firecrawl `Retry-After` is respected for supported values. Permanent failures stop immediately. Workers AI daily quota errors wait until the next UTC day without consuming a retry attempt. A safe reason code and attempt count are stored in D1; they do not contain provider messages.
 
+## Background processing logs
+
+Background failures are emitted as structured objects. Search `ai_enrichment_failed`, `scrape_processing_failed`, `background_queue_processing_failed`, or `background_scheduled_step_failed` in Workers Logs. `message`, `phase` or `step`, `linkId`, `attempt`, `maxAttempts`, `retryAt` (UTC), `nextAction`, and `stateUpdated` explain the failure and recovery where applicable. `statusSource` distinguishes Firecrawl responses from target-page responses; `providerCode` contains a numeric Workers AI code when available. `ai_enrichment_deferred` records daily quota deferrals. Queue delivery attempts and application processing attempts are separate counters.
+
+Logs intentionally exclude raw exception messages and stack traces, URLs, credentials, user IDs, page contents, and AI responses. Unclassified errors therefore show a safe error type and phase rather than their raw cause; use additional approved diagnostics if that is insufficient. Model-response length and fence presence are logged for invalid JSON without storing the response itself.
+
 ## Admin dashboard
 
 The read-only `/admin` page shows aggregate AI queue status and daily usage. Set a strong random `ADMIN_PASSWORD` (at least 16 characters) as a Worker secret using `bunx wrangler secret put ADMIN_PASSWORD` for development or `bunx wrangler secret put ADMIN_PASSWORD --env production` for production. Sign in with username `admin` and that password. Access is disabled if the secret or admin login rate limiter is missing. Use HTTPS for deployed access. Rotating the secret invalidates the old password; browser Basic Authentication credentials can remain cached until the browser is closed.
