@@ -60,6 +60,12 @@ Link endpoints require a Clerk session token and are scoped to the authenticated
 
 Temporary provider failures are retried up to five processing attempts with exponential backoff and jitter; Firecrawl `Retry-After` is respected for supported values. Permanent failures stop immediately. Workers AI daily quota errors wait until the next UTC day without consuming a retry attempt. A safe reason code and attempt count are stored in D1; they do not contain provider messages.
 
+## Admin dashboard
+
+The read-only `/admin` page shows aggregate AI queue status and daily usage. Set a strong random `ADMIN_PASSWORD` (at least 16 characters) as a Worker secret using `bunx wrangler secret put ADMIN_PASSWORD` for development or `bunx wrangler secret put ADMIN_PASSWORD --env production` for production. Sign in with username `admin` and that password. Access is disabled if the secret or admin login rate limiter is missing. Use HTTPS for deployed access. Rotating the secret invalidates the old password; browser Basic Authentication credentials can remain cached until the browser is closed.
+
+Each user may reserve up to 15 AI attempts per UTC day; the application-wide limit still applies. Tasks remain pending when either limit is reached. The migration adds per-user counts and database triggers that keep the existing aggregate counter in sync. Existing aggregate usage is preserved, but per-user counts start at zero when the migration is applied. Apply the migration before deploying the Worker.
+
 ## Checks and deployment
 
 ```sh

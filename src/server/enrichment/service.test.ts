@@ -582,3 +582,142 @@ describe("provider error recovery", () => {
     });
   });
 });
+
+describe("per-user AI daily quota", () => {
+  it("limits each user to 15 attempts while preserving the shared budget", async () => {
+    const db = getDb(testDb.database);
+    const [alice, bob] = await db
+      .insert(links)
+      .values([
+        {
+          userId: "alice",
+          url: "https://example.com/alice",
+          title: "A",
+          host: "example.com",
+        },
+        {
+          userId: "bob",
+          url: "https://example.com/bob",
+          title: "B",
+          host: "example.com",
+        },
+      ])
+      .returning();
+    await db.insert(linkEnrichments).values([
+      { linkId: alice.id, contentKey: "alice" },
+      { linkId: bob.id, contentKey: "bob" },
+    ]);
+    const day = new Date().toISOString().slice(0, 10);
+    await testDb.database
+      .prepare(
+        "INSERT INTO ai_user_daily_usage(day,user_id,requests) VALUES (?, ?, 15)",
+      )
+      .bind(day, "alice")
+      .run();
+    const run = mock(async () => ({
+      response: { summary: "Summary", keyPoints: [], tags: [] },
+    }));
+    const bucket = {
+      get: async () => ({ text: async () => "Page" }),
+    } as unknown as R2Bucket;
+    const env = {
+      DB: testDb.database,
+      SCRAPE_CONTENT: bucket,
+      AI: { run },
+      AI_DAILY_REQUEST_LIMIT: "50",
+    };
+    await processEnrichment(
+      {
+        kind: "enrichment",
+        linkId: alice.id,
+        userId: "alice",
+        contentKey: "alice",
+      },
+      env,
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(
+      await db
+        .select()
+        .from(linkEnrichments)
+        .where(eq(linkEnrichments.linkId, alice.id))
+        .get(),
+    ).toMatchObject({ status: "pending", lastError: "local_quota" });
+    await processEnrichment(
+      { kind: "enrichment", linkId: bob.id, userId: "bob", contentKey: "bob" },
+      env,
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(
+      await testDb.database
+        .prepare("SELECT requests FROM ai_daily_usage WHERE day = ?")
+        .bind(day)
+        .first(),
+    ).toMatchObject({ requests: 16 });
+  });
+});
+
+describe("atomic quota reservation", () => {
+  it("does not exceed either limit under concurrent messages", async () => {
+    const db = getDb(testDb.database);
+    const created = await db
+      .insert(links)
+      .values(
+        Array.from({ length: 20 }, (_, i) => ({
+          userId: "alice",
+          url: `https://example.com/${i}`,
+          title: "A",
+          host: "example.com",
+        })),
+      )
+      .returning();
+    await db
+      .insert(linkEnrichments)
+      .values(
+        created.map((link) => ({
+          linkId: link.id,
+          contentKey: `content-${link.id}`,
+        })),
+      );
+    const run = mock(async () => ({
+      response: { summary: "Summary", keyPoints: [], tags: [] },
+    }));
+    const bucket = {
+      get: async () => ({ text: async () => "Page" }),
+    } as unknown as R2Bucket;
+    await Promise.all(
+      created.map((link) =>
+        processEnrichment(
+          {
+            kind: "enrichment",
+            linkId: link.id,
+            userId: "alice",
+            contentKey: `content-${link.id}`,
+          },
+          {
+            DB: testDb.database,
+            SCRAPE_CONTENT: bucket,
+            AI: { run },
+            AI_DAILY_REQUEST_LIMIT: "50",
+          },
+        ),
+      ),
+    );
+    expect(run).toHaveBeenCalledTimes(15);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(
+      await testDb.database
+        .prepare("SELECT requests FROM ai_daily_usage WHERE day = ?")
+        .bind(day)
+        .first(),
+    ).toMatchObject({ requests: 15 });
+    expect(
+      await testDb.database
+        .prepare(
+          "SELECT requests FROM ai_user_daily_usage WHERE day = ? AND user_id = ?",
+        )
+        .bind(day, "alice")
+        .first(),
+    ).toMatchObject({ requests: 15 });
+  });
+});

@@ -13,6 +13,10 @@ export type AppEnv = {
     SCRAPE_CONTENT: R2Bucket;
     AI?: { run(model: string, input: unknown): Promise<unknown> };
     AI_DAILY_REQUEST_LIMIT?: string;
+    ADMIN_PASSWORD?: string;
+    ADMIN_LOGIN_LIMITER: {
+      limit(options: { key: string }): Promise<{ success: boolean }>;
+    };
     FIRECRAWL_API_KEY: string;
     FIRECRAWL_MAX_CONCURRENCY?: string;
     FIRECRAWL_REQUESTS_PER_MINUTE?: string;

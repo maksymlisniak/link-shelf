@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { adminRoutes } from "./admin/routes";
 import { createLinksRoutes } from "./links/routes";
 import {
   authenticateWithClerk,
@@ -18,6 +19,7 @@ import type { MessageBatch } from "@cloudflare/workers-types";
 // import { protectStaging } from "./middleware/auth";
 const app = new Hono<AppEnv>();
 
+app.route("/admin", adminRoutes);
 app.get("/api/health", (c) => c.json("Healthy"));
 app.use("/api/links/*", async (c, next) => {
   c.header("Cache-Control", "no-store");

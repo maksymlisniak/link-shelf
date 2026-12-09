@@ -67,7 +67,7 @@ export async function processEnrichment(
     const day = new Date().toISOString().slice(0, 10);
     phase = "quota";
     const reserved = await db.get<{ requests: number }>(
-      sql`INSERT INTO ai_daily_usage (day, requests) VALUES (${day}, 1) ON CONFLICT(day) DO UPDATE SET requests = requests + 1 WHERE requests < ${limit} RETURNING requests`,
+      sql`INSERT INTO ai_user_daily_usage (day, user_id, requests) SELECT ${day}, ${job.userId}, 1 WHERE COALESCE((SELECT requests FROM ai_daily_usage WHERE day = ${day}), 0) < ${limit} ON CONFLICT(day, user_id) DO UPDATE SET requests = ai_user_daily_usage.requests + 1 WHERE ai_user_daily_usage.requests < 15 RETURNING requests`,
     );
     if (!reserved) {
       const tomorrow = nextUtcDay();

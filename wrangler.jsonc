@@ -39,6 +39,11 @@
   },
   "ratelimits": [
     {
+      "name": "ADMIN_LOGIN_LIMITER",
+      "namespace_id": "1940167303",
+      "simple": { "limit": 10, "period": 60 },
+    },
+    {
       "name": "LINK_SAVE_LIMITER",
       "namespace_id": "1940167301",
       "simple": { "limit": 10, "period": 60 },
@@ -89,6 +94,11 @@
         ],
       },
       "ratelimits": [
+        {
+          "name": "ADMIN_LOGIN_LIMITER",
+          "namespace_id": "1940167304",
+          "simple": { "limit": 10, "period": 60 },
+        },
         {
           "name": "LINK_SAVE_LIMITER",
           "namespace_id": "1940167302",

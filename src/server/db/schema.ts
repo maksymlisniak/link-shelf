@@ -101,3 +101,16 @@ export const aiDailyUsage = sqliteTable("ai_daily_usage", {
   day: text("day").primaryKey(),
   requests: integer("requests").notNull().default(0),
 });
+
+// Empty user_id preserves aggregate counts from before per-user accounting.
+export const aiUserDailyUsage = sqliteTable(
+  "ai_user_daily_usage",
+  {
+    day: text("day").notNull(),
+    userId: text("user_id").notNull(),
+    requests: integer("requests").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("ai_user_daily_usage_day_user_idx").on(table.day, table.userId),
+  ],
+);
