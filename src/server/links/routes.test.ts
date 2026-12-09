@@ -552,15 +552,13 @@ describe("retry enrichment", () => {
         host: "example.com",
       })
       .returning();
-    await db
-      .insert(linkEnrichments)
-      .values({
-        linkId: link.id,
-        contentKey: "content",
-        status: "failed",
-        attempts: 5,
-        lastError: "provider_error:3042",
-      });
+    await db.insert(linkEnrichments).values({
+      linkId: link.id,
+      contentKey: "content",
+      status: "failed",
+      attempts: 5,
+      lastError: "provider_error:3042",
+    });
     const jobs: unknown[] = [];
     const res = await app.request(
       `/api/links/${link.id}/retry/enrichment`,
