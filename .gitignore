@@ -26,5 +26,9 @@ pnpm-debug.log*
 # jetbrains setting folder
 .idea/
 .wrangler
-docs/
+docs/*
+!docs/agents/
+!docs/adr/
 .agent
+.agents
+.scratch
