@@ -26,7 +26,10 @@ const LinkItem = ({
   image,
   createdAt,
   scrapeStatus,
-  aiSummary, aiKeyPoints, readingMinutes, tags,
+  aiSummary,
+  aiKeyPoints,
+  readingMinutes,
+  tags,
   onDelete,
   lazy = false,
 }: LinkItemProps) => {
@@ -109,7 +112,9 @@ const LinkItem = ({
               {title}
             </a>
           </h2>
-          {description && !aiSummary && <p className="link-card-description">{description}</p>}
+          {description && !aiSummary && (
+            <p className="link-card-description">{description}</p>
+          )}
           {validDate && (
             <p className="text-xs text-base-content/60">
               Saved{" "}
@@ -129,9 +134,17 @@ const LinkItem = ({
             </p>
           )}
           {aiSummary && (
-            <LinkInsights title={title} url={url} description={description} summary={aiSummary} keyPoints={aiKeyPoints} readingMinutes={readingMinutes} tags={tags} />
+            <LinkInsights
+              title={title}
+              url={url}
+              description={description}
+              summary={aiSummary}
+              keyPoints={aiKeyPoints}
+              readingMinutes={readingMinutes}
+              tags={tags}
+            />
           )}
-                  {shareMessage && (
+          {shareMessage && (
             <p role="status" className="text-sm">
               {shareMessage}
             </p>

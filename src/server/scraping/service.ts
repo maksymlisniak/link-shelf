@@ -232,7 +232,11 @@ export async function processScrape(
           ),
         ),
     ]);
-    await dispatchEnrichment(env, { linkId: job.linkId, userId: job.userId, contentKey });
+    await dispatchEnrichment(env, {
+      linkId: job.linkId,
+      userId: job.userId,
+      contentKey,
+    });
   } catch (error) {
     const permanent = error instanceof ScrapeError && !error.retryable;
     const delay = Math.min(

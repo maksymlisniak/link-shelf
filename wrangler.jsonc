@@ -23,7 +23,13 @@
       { "binding": "ENRICH_QUEUE", "queue": "link-shelf-enrich-dev" },
     ],
     "consumers": [
-      { "queue": "link-shelf-enrich-dev", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "link-shelf-enrich-dev-dlq" },
+      {
+        "queue": "link-shelf-enrich-dev",
+        "max_batch_size": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "dead_letter_queue": "link-shelf-enrich-dev-dlq",
+      },
       {
         "queue": "link-shelf-scrape-dev",
         "max_retries": 3,
@@ -58,14 +64,23 @@
       "triggers": { "crons": ["*/5 * * * *"] },
       "queues": {
         "producers": [
-          { "binding": "ENRICH_QUEUE", "queue": "link-shelf-enrich-production" },
+          {
+            "binding": "ENRICH_QUEUE",
+            "queue": "link-shelf-enrich-production",
+          },
           {
             "binding": "SCRAPE_QUEUE",
             "queue": "link-shelf-scrape-production",
           },
         ],
         "consumers": [
-          { "queue": "link-shelf-enrich-production", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 3, "dead_letter_queue": "link-shelf-enrich-production-dlq" },
+          {
+            "queue": "link-shelf-enrich-production",
+            "max_batch_size": 1,
+            "max_concurrency": 1,
+            "max_retries": 3,
+            "dead_letter_queue": "link-shelf-enrich-production-dlq",
+          },
           {
             "queue": "link-shelf-scrape-production",
             "max_retries": 3,

@@ -20,7 +20,9 @@ export function useLinkShelf(getToken: () => Promise<string | null>) {
   const mutationInFlight = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
   const currentList = useRef({ items, page });
-  useEffect(() => { currentList.current = { items, page }; }, [items, page]);
+  useEffect(() => {
+    currentList.current = { items, page };
+  }, [items, page]);
 
   const reload = () => {
     activeRequest.current?.abort();
@@ -28,8 +30,18 @@ export function useLinkShelf(getToken: () => Promise<string | null>) {
   };
 
   useEffect(() => {
-    if (loading || !items.some((item) => item.scrapeStatus === "pending" || item.enrichmentStatus === "pending")) return;
-    const delay = items.some((item) => item.scrapeStatus === "pending") ? 5000 : 60000;
+    if (
+      loading ||
+      !items.some(
+        (item) =>
+          item.scrapeStatus === "pending" ||
+          item.enrichmentStatus === "pending",
+      )
+    )
+      return;
+    const delay = items.some((item) => item.scrapeStatus === "pending")
+      ? 5000
+      : 60000;
     const timer = setTimeout(() => setRefresh((value) => value + 1), delay);
     return () => clearTimeout(timer);
   }, [items, loading]);
@@ -76,7 +88,10 @@ export function useLinkShelf(getToken: () => Promise<string | null>) {
         }
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Could not load links");
+        if (!controller.signal.aborted)
+          setListError(
+            error instanceof Error ? error.message : "Could not load links",
+          );
       })
       .finally(() => {
         clearTimeout(timeout);
@@ -106,28 +121,52 @@ export function useLinkShelf(getToken: () => Promise<string | null>) {
     }
   };
 
-  const save = (url: string) => mutate(async () => {
-    await apiRequest(getToken, "/api/links", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-    setPage(1);
-    reload();
-  }, "Could not save link");
+  const save = (url: string) =>
+    mutate(async () => {
+      await apiRequest(getToken, "/api/links", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      setPage(1);
+      reload();
+    }, "Could not save link");
 
-  const remove = (id: number) => mutate(async () => {
-    await apiRequest(getToken, `/api/links/${id}`, { method: "DELETE" });
-    const current = currentList.current;
-    if (current.page > 1 && current.items.length === 1 && current.items[0].id === id)
-      setPage(current.page - 1);
-    reload();
-  }, "Could not delete link");
+  const remove = (id: number) =>
+    mutate(async () => {
+      await apiRequest(getToken, `/api/links/${id}`, { method: "DELETE" });
+      const current = currentList.current;
+      if (
+        current.page > 1 &&
+        current.items.length === 1 &&
+        current.items[0].id === id
+      )
+        setPage(current.page - 1);
+      reload();
+    }, "Could not delete link");
 
   const changePage = (next: number) => {
     activeRequest.current?.abort();
     setPage(next);
   };
 
-  return { items, page, searchInput, setSearchInput, search, hasMore, loading, hasLoaded, showUpdating, listError, formError, setFormError, busy, save, remove, reload, changePage };
+  return {
+    items,
+    page,
+    searchInput,
+    setSearchInput,
+    search,
+    hasMore,
+    loading,
+    hasLoaded,
+    showUpdating,
+    listError,
+    formError,
+    setFormError,
+    busy,
+    save,
+    remove,
+    reload,
+    changePage,
+  };
 }

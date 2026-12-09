@@ -157,8 +157,11 @@ export function createLinksRoutes(fetchPage?: FetchPage) {
   routes.delete("/:id", async (c) => {
     const result = positiveInteger.safeParse(c.req.param("id"));
     if (!result.success) return c.json({ error: "Invalid link ID" }, 400);
-    const deleted = await createLinksService(c.env.DB, c.get("userId"), fetchPage)
-      .delete(result.data);
+    const deleted = await createLinksService(
+      c.env.DB,
+      c.get("userId"),
+      fetchPage,
+    ).delete(result.data);
     if (!deleted) return c.json({ error: "Link not found" }, 404);
     return c.body(null, 204);
   });

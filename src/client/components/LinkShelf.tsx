@@ -14,9 +14,25 @@ const LinkShelf = ({
   const floatingButton = useRef<HTMLButtonElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const { items, page, searchInput, setSearchInput, search, hasMore, loading,
-    hasLoaded, showUpdating, listError, formError, setFormError, busy,
-    save, remove, reload, changePage } = useLinkShelf(getToken);
+  const {
+    items,
+    page,
+    searchInput,
+    setSearchInput,
+    search,
+    hasMore,
+    loading,
+    hasLoaded,
+    showUpdating,
+    listError,
+    formError,
+    setFormError,
+    busy,
+    save,
+    remove,
+    reload,
+    changePage,
+  } = useLinkShelf(getToken);
   const [url, setUrl] = useState("");
   const [selected, setSelected] = useState<LinkCard | null>(null);
 
@@ -26,8 +42,12 @@ const LinkShelf = ({
     if (!footer || !button) return;
 
     const updatePosition = () => {
-      const footerOverlap = window.innerHeight - footer.getBoundingClientRect().top + 16;
-      button.style.setProperty("--footer-offset", `${Math.max(0, footerOverlap)}px`);
+      const footerOverlap =
+        window.innerHeight - footer.getBoundingClientRect().top + 16;
+      button.style.setProperty(
+        "--footer-offset",
+        `${Math.max(0, footerOverlap)}px`,
+      );
     };
     updatePosition();
     window.addEventListener("scroll", updatePosition, { passive: true });
@@ -50,7 +70,7 @@ const LinkShelf = ({
   };
 
   const confirmRemove = async () => {
-    if (selected && await remove(selected.id)) {
+    if (selected && (await remove(selected.id))) {
       deleteDialog.current?.close();
       setSelected(null);
     }
@@ -103,27 +123,15 @@ const LinkShelf = ({
         {listError && (
           <div role="alert" className="mb-3">
             <p>{listError}</p>
-            <button
-              className="btn btn-sm mt-2"
-              type="button"
-              onClick={reload}
-            >
+            <button className="btn btn-sm mt-2" type="button" onClick={reload}>
               Retry
             </button>
           </div>
         )}
         {loading && !hasLoaded ? (
-          <div
-            role="status"
-            aria-label="Loading links"
-            className="link-grid"
-          >
+          <div role="status" aria-label="Loading links" className="link-grid">
             {Array.from({ length: 4 }, (_, index) => (
-              <div
-                key={index}
-                aria-hidden="true"
-                className="link-card"
-              >
+              <div key={index} aria-hidden="true" className="link-card">
                 <div className="skeleton aspect-video w-full rounded-none" />
                 <div className="card-body gap-3">
                   <div className="skeleton h-4 w-28" />

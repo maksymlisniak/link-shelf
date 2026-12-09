@@ -2,7 +2,14 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { Parser } from "htmlparser2";
 import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/db";
-import { links, linkScrapes, linkEnrichments, linkTags, tags, scrapeCleanup } from "../db/schema";
+import {
+  links,
+  linkScrapes,
+  linkEnrichments,
+  linkTags,
+  tags,
+  scrapeCleanup,
+} from "../db/schema";
 import { parsePublicUrl } from "./public-url";
 
 const MAX_HTML_BYTES = 1024 * 1024;
@@ -254,7 +261,12 @@ export function createLinksService(
           and(
             eq(links.userId, userId),
             search
-              ? sql`${links.id} IN (SELECT rowid FROM link_search WHERE link_search MATCH ${search.match(/[\p{L}\p{N}]+/gu)?.map((word) => `"${word}"*`).join(" AND ") || '""'})`
+              ? sql`${links.id} IN (SELECT rowid FROM link_search WHERE link_search MATCH ${
+                  search
+                    .match(/[\p{L}\p{N}]+/gu)
+                    ?.map((word) => `"${word}"*`)
+                    .join(" AND ") || '""'
+                })`
               : undefined,
           ),
         )
@@ -263,10 +275,30 @@ export function createLinksService(
         .offset((page - 1) * limit);
       const visibleRows = rows.slice(0, limit);
       const userTags = visibleRows.length
-        ? await getDb(database).select({ linkId: linkTags.linkId, name: tags.name }).from(linkTags).innerJoin(tags, eq(tags.id, linkTags.tagId)).where(and(eq(tags.userId, userId), inArray(linkTags.linkId, visibleRows.map((row) => row.id))))
+        ? await getDb(database)
+            .select({ linkId: linkTags.linkId, name: tags.name })
+            .from(linkTags)
+            .innerJoin(tags, eq(tags.id, linkTags.tagId))
+            .where(
+              and(
+                eq(tags.userId, userId),
+                inArray(
+                  linkTags.linkId,
+                  visibleRows.map((row) => row.id),
+                ),
+              ),
+            )
         : [];
       return {
-        items: visibleRows.map((row) => ({ ...row, enrichmentStatus: row.enrichmentStatus ?? (row.scrapeStatus === "complete" ? "pending" : null), tags: userTags.filter((tag) => tag.linkId === row.id).map((tag) => tag.name) })),
+        items: visibleRows.map((row) => ({
+          ...row,
+          enrichmentStatus:
+            row.enrichmentStatus ??
+            (row.scrapeStatus === "complete" ? "pending" : null),
+          tags: userTags
+            .filter((tag) => tag.linkId === row.id)
+            .map((tag) => tag.name),
+        })),
         page,
         limit,
         hasMore: rows.length > limit,
@@ -277,17 +309,27 @@ export function createLinksService(
       const condition = and(eq(links.id, id), eq(links.userId, userId));
       // The cleanup record and deletion must commit together.
       const [, deleted] = await db.batch([
-        db.insert(scrapeCleanup).select(
-          db.select({
-            key: linkScrapes.scrapeContentKey,
-            notBefore: sql<number>`unixepoch()`.as("not_before"),
-          }).from(links)
-            .innerJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
-            .where(and(condition, sql`${linkScrapes.scrapeContentKey} IS NOT NULL`)),
-        ).onConflictDoUpdate({
-          target: scrapeCleanup.key,
-          set: { notBefore: sql`unixepoch()` },
-        }),
+        db
+          .insert(scrapeCleanup)
+          .select(
+            db
+              .select({
+                key: linkScrapes.scrapeContentKey,
+                notBefore: sql<number>`unixepoch()`.as("not_before"),
+              })
+              .from(links)
+              .innerJoin(linkScrapes, eq(linkScrapes.linkId, links.id))
+              .where(
+                and(
+                  condition,
+                  sql`${linkScrapes.scrapeContentKey} IS NOT NULL`,
+                ),
+              ),
+          )
+          .onConflictDoUpdate({
+            target: scrapeCleanup.key,
+            set: { notBefore: sql`unixepoch()` },
+          }),
         db.delete(links).where(condition).returning({ id: links.id }),
       ]);
       return deleted.length > 0;

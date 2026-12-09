@@ -1,9 +1,47 @@
 ---
 import InfoLayout from "../layouts/InfoLayout.astro";
 ---
-<InfoLayout title="Privacy" description="How Saved Curiosity handles the information used to provide your library.">
-  <section><h2>Your account and links</h2><p>Clerk handles sign-in and account information. Saved Curiosity associates saved links with your Clerk user ID. It stores URLs, page metadata, generated summaries, tags, and job status to provide your library.</p></section>
-  <section><h2>Processing saved pages</h2><p>When you save a link, Saved Curiosity requests the page and sends its URL to Firecrawl to extract content. Extracted Markdown is stored in Cloudflare R2. An excerpt of that content is sent to Cloudflare Workers AI to generate a summary and tags. Avoid saving links containing sensitive information or private tokens.</p><p>Page images may load directly from the source website in your browser.</p></section>
-  <section><h2>Hosting and operational data</h2><p>Cloudflare hosts the application and its storage, queues, and AI processing. Operational logs may include request information and errors. Clerk, Cloudflare, and Firecrawl process information according to their own policies.</p></section>
-  <section><h2>Your choices</h2><p>You can delete links from your library and export your links as a bookmarks file. When you delete a link, its stored page content is scheduled for cleanup; cleanup may not be immediate.</p></section>
+
+<InfoLayout
+  title="Privacy"
+  description="How Saved Curiosity handles the information used to provide your library."
+>
+  <section>
+    <h2>Your account and links</h2>
+    <p>
+      Clerk handles sign-in and account information. Saved Curiosity associates
+      saved links with your Clerk user ID. It stores URLs, page metadata,
+      generated summaries, tags, and job status to provide your library.
+    </p>
+  </section>
+  <section>
+    <h2>Processing saved pages</h2>
+    <p>
+      When you save a link, Saved Curiosity requests the page and sends its URL
+      to Firecrawl to extract content. Extracted Markdown is stored in
+      Cloudflare R2. An excerpt of that content is sent to Cloudflare Workers AI
+      to generate a summary and tags. Avoid saving links containing sensitive
+      information or private tokens.
+    </p>
+    <p>
+      Page images may load directly from the source website in your browser.
+    </p>
+  </section>
+  <section>
+    <h2>Hosting and operational data</h2>
+    <p>
+      Cloudflare hosts the application and its storage, queues, and AI
+      processing. Operational logs may include request information and errors.
+      Clerk, Cloudflare, and Firecrawl process information according to their
+      own policies.
+    </p>
+  </section>
+  <section>
+    <h2>Your choices</h2>
+    <p>
+      You can delete links from your library and export your links as a
+      bookmarks file. When you delete a link, its stored page content is
+      scheduled for cleanup; cleanup may not be immediate.
+    </p>
+  </section>
 </InfoLayout>

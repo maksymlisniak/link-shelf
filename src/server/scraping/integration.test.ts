@@ -24,7 +24,10 @@ describe("scraping integration", () => {
         compatibilityDate: "2026-12-05",
         d1Databases: ["DB"],
         r2Buckets: ["SCRAPE_CONTENT"],
-        queueProducers: { SCRAPE_QUEUE: "test-scrape", ENRICH_QUEUE: "test-enrich" },
+        queueProducers: {
+          SCRAPE_QUEUE: "test-scrape",
+          ENRICH_QUEUE: "test-enrich",
+        },
         queueConsumers: {
           "test-scrape": { maxBatchSize: 1, maxBatchTimeout: 1 },
           "test-enrich": { maxBatchSize: 1, maxBatchTimeout: 1 },
@@ -119,29 +122,70 @@ describe("scraping integration", () => {
       expect(await (await bucket.get(record!.scrape_content_key))?.text()).toBe(
         "# Integration content",
       );
-      const ai = { run: async (model: string, input: unknown) => {
-        const token = process.env.TEST_WORKERS_AI_TOKEN;
-        if (!token) return { response: { summary: "Integration summary", keyPoints: ["Integration point"], tags: ["Integration"] } };
-        const account = process.env.TEST_WORKERS_AI_ACCOUNT;
-        if (!account) throw new Error("TEST_WORKERS_AI_ACCOUNT is required for a live AI test");
-        const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
-          method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(input),
-        });
-        if (!response.ok) throw new Error(`Workers AI returned ${response.status}`);
-        const data = await response.json() as { result: unknown };
-        return data.result;
-      } };
+      const ai = {
+        run: async (model: string, input: unknown) => {
+          const token = process.env.TEST_WORKERS_AI_TOKEN;
+          if (!token)
+            return {
+              response: {
+                summary: "Integration summary",
+                keyPoints: ["Integration point"],
+                tags: ["Integration"],
+              },
+            };
+          const account = process.env.TEST_WORKERS_AI_ACCOUNT;
+          if (!account)
+            throw new Error(
+              "TEST_WORKERS_AI_ACCOUNT is required for a live AI test",
+            );
+          const response = await fetch(
+            `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(input),
+            },
+          );
+          if (!response.ok)
+            throw new Error(`Workers AI returned ${response.status}`);
+          const data = (await response.json()) as { result: unknown };
+          return data.result;
+        },
+      };
       let completed = false;
       for (let i = 0; i < 80; i++) {
-        const state = await database.prepare("SELECT status FROM link_enrichments WHERE link_id = ?").bind(created.id).first<{ status: string }>();
-        if (state?.status === "complete") { completed = true; break; }
+        const state = await database
+          .prepare("SELECT status FROM link_enrichments WHERE link_id = ?")
+          .bind(created.id)
+          .first<{ status: string }>();
+        if (state?.status === "complete") {
+          completed = true;
+          break;
+        }
         await Bun.sleep(100);
       }
       expect(completed).toBe(true);
       // A duplicate queue delivery is harmless and does not invoke AI again.
-      await processEnrichment({ kind: "enrichment", linkId: created.id, userId: "integration-user", contentKey: record!.scrape_content_key }, { ...env, AI: ai });
+      await processEnrichment(
+        {
+          kind: "enrichment",
+          linkId: created.id,
+          userId: "integration-user",
+          contentKey: record!.scrape_content_key,
+        },
+        { ...env, AI: ai },
+      );
       const listing = await app.request("/api/links", {}, env);
-      const data = await listing.json() as { items: { aiSummary: string | null; tags: string[]; enrichmentStatus: string }[] };
+      const data = (await listing.json()) as {
+        items: {
+          aiSummary: string | null;
+          tags: string[];
+          enrichmentStatus: string;
+        }[];
+      };
       expect(data.items[0].enrichmentStatus).toBe("complete");
       expect(data.items[0].aiSummary).toBeTruthy();
       expect(data.items[0].tags.length).toBeGreaterThan(0);

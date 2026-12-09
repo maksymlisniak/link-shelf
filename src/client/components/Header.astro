@@ -1,6 +1,8 @@
 ---
 import ThemeSelector from "./ThemeSelector";
-interface Props { showAccount?: boolean }
+interface Props {
+  showAccount?: boolean;
+}
 const { showAccount = true } = Astro.props;
 ---
 
@@ -12,22 +14,32 @@ const { showAccount = true } = Astro.props;
       class="app-header-brand"
       aria-label="Saved Curiosity home"
     >
-      <img src="/favicon.svg" width="32" height="32" alt="" class="h-8 w-8 shrink-0" />
+      <img
+        src="/favicon.svg"
+        width="32"
+        height="32"
+        alt=""
+        class="h-8 w-8 shrink-0"
+      />
       <span class="truncate whitespace-nowrap">Saved Curiosity</span>
     </a>
     <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-      <div id="standalone-theme" hidden={showAccount}><ThemeSelector client:load /></div>
-      {showAccount && <div class="account-slot relative flex h-10 w-10 items-center justify-center">
-        <div
-          id="user-menu-placeholder"
-          class="skeleton absolute h-8 w-8 rounded-full"
-          aria-hidden="true"
-        ></div>
-        <div
-          id="user-menu"
-          class="relative flex items-center justify-center leading-none"
-        ></div>
-      </div>}
+      <div id="standalone-theme" hidden={showAccount}>
+        <ThemeSelector client:load />
+      </div>
+      {showAccount && (
+        <div class="account-slot relative flex h-10 w-10 items-center justify-center">
+          <div
+            id="user-menu-placeholder"
+            class="skeleton absolute h-8 w-8 rounded-full"
+            aria-hidden="true"
+          ></div>
+          <div
+            id="user-menu"
+            class="relative flex items-center justify-center leading-none"
+          ></div>
+        </div>
+      )}
     </div>
   </div>
 </header>
@@ -49,5 +61,7 @@ const { showAccount = true } = Astro.props;
 </script>
 
 <style>
-  .account-slot:not(:has(#user-menu-placeholder)):has(#user-menu:empty) { display: none; }
+  .account-slot:not(:has(#user-menu-placeholder)):has(#user-menu:empty) {
+    display: none;
+  }
 </style>

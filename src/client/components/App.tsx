@@ -26,8 +26,11 @@ const AuthContent = () => {
   useEffect(() => {
     if (isLoaded) document.getElementById("user-menu-placeholder")?.remove();
     const standaloneTheme = document.getElementById("standalone-theme");
-    if (standaloneTheme) standaloneTheme.hidden = !isLoaded || Boolean(isSignedIn);
-    return () => { if (standaloneTheme) standaloneTheme.hidden = true; };
+    if (standaloneTheme)
+      standaloneTheme.hidden = !isLoaded || Boolean(isSignedIn);
+    return () => {
+      if (standaloneTheme) standaloneTheme.hidden = true;
+    };
   }, [isLoaded, isSignedIn]);
   if (!isLoaded)
     return (
@@ -72,9 +75,21 @@ const AuthContent = () => {
               }}
             >
               <UserButton.MenuItems>
-                <UserButton.Action label={`Light theme${theme === "light" ? " ✓" : ""}`} labelIcon={<Sun size={18} />} onClick={() => changeTheme("light")} />
-                <UserButton.Action label={`Dark theme${theme === "dark" ? " ✓" : ""}`} labelIcon={<Moon size={18} />} onClick={() => changeTheme("dark")} />
-                <UserButton.Action label={`System theme${theme === "system" ? " ✓" : ""}`} labelIcon={<Monitor size={18} />} onClick={() => changeTheme("system")} />
+                <UserButton.Action
+                  label={`Light theme${theme === "light" ? " ✓" : ""}`}
+                  labelIcon={<Sun size={18} />}
+                  onClick={() => changeTheme("light")}
+                />
+                <UserButton.Action
+                  label={`Dark theme${theme === "dark" ? " ✓" : ""}`}
+                  labelIcon={<Moon size={18} />}
+                  onClick={() => changeTheme("dark")}
+                />
+                <UserButton.Action
+                  label={`System theme${theme === "system" ? " ✓" : ""}`}
+                  labelIcon={<Monitor size={18} />}
+                  onClick={() => changeTheme("system")}
+                />
               </UserButton.MenuItems>
               <UserButton.UserProfilePage
                 label="Export data"

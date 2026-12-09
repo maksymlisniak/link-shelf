@@ -1,5 +1,11 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const links = sqliteTable(
   "links",
@@ -49,7 +55,9 @@ export const firecrawlReservations = sqliteTable("firecrawl_reservations", {
 });
 
 export const linkEnrichments = sqliteTable("link_enrichments", {
-  linkId: integer("link_id").primaryKey().references(() => links.id, { onDelete: "cascade" }),
+  linkId: integer("link_id")
+    .primaryKey()
+    .references(() => links.id, { onDelete: "cascade" }),
   contentKey: text("content_key").notNull(),
   status: text("status").notNull().default("pending"),
   summary: text("summary"),
@@ -61,11 +69,33 @@ export const linkEnrichments = sqliteTable("link_enrichments", {
   attempts: integer("attempts").notNull().default(0),
   retryAt: integer("retry_at"),
 });
-export const tags = sqliteTable("tags", {
-  id: integer("id").primaryKey(), userId: text("user_id").notNull(), name: text("name").notNull(), normalized: text("normalized").notNull(),
-}, (table) => [uniqueIndex("tags_user_normalized_idx").on(table.userId, table.normalized)]);
-export const linkTags = sqliteTable("link_tags", {
-  linkId: integer("link_id").notNull().references(() => links.id, { onDelete: "cascade" }),
-  tagId: integer("tag_id").notNull().references(() => tags.id, { onDelete: "cascade" }),
-}, (table) => [uniqueIndex("link_tags_unique_idx").on(table.linkId, table.tagId)]);
-export const aiDailyUsage = sqliteTable("ai_daily_usage", { day: text("day").primaryKey(), requests: integer("requests").notNull().default(0) });
+export const tags = sqliteTable(
+  "tags",
+  {
+    id: integer("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    normalized: text("normalized").notNull(),
+  },
+  (table) => [
+    uniqueIndex("tags_user_normalized_idx").on(table.userId, table.normalized),
+  ],
+);
+export const linkTags = sqliteTable(
+  "link_tags",
+  {
+    linkId: integer("link_id")
+      .notNull()
+      .references(() => links.id, { onDelete: "cascade" }),
+    tagId: integer("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("link_tags_unique_idx").on(table.linkId, table.tagId),
+  ],
+);
+export const aiDailyUsage = sqliteTable("ai_daily_usage", {
+  day: text("day").primaryKey(),
+  requests: integer("requests").notNull().default(0),
+});

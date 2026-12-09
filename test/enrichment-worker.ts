@@ -6,7 +6,21 @@ import type { ScrapeJob } from "../src/server/scraping/service";
 
 export default {
   ...worker,
-  queue(batch: MessageBatch<ScrapeJob | EnrichmentJob>, env: AppEnv["Bindings"]) {
-    return worker.queue(batch, { ...env, AI: { run: async () => ({ response: { summary: "Integration summary", keyPoints: ["Integration point"], tags: ["Integration"] } }) } });
+  queue(
+    batch: MessageBatch<ScrapeJob | EnrichmentJob>,
+    env: AppEnv["Bindings"],
+  ) {
+    return worker.queue(batch, {
+      ...env,
+      AI: {
+        run: async () => ({
+          response: {
+            summary: "Integration summary",
+            keyPoints: ["Integration point"],
+            tags: ["Integration"],
+          },
+        }),
+      },
+    });
   },
 };

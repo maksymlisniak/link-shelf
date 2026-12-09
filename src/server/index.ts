@@ -33,10 +33,17 @@ export default {
     try {
       await recoverPendingScrapes(env);
     } finally {
-      try { await cleanupScrapeObjects(env); } finally { await recoverPendingEnrichments(env); }
+      try {
+        await cleanupScrapeObjects(env);
+      } finally {
+        await recoverPendingEnrichments(env);
+      }
     }
   },
-  async queue(batch: MessageBatch<ScrapeJob | EnrichmentJob>, env: AppEnv["Bindings"]) {
+  async queue(
+    batch: MessageBatch<ScrapeJob | EnrichmentJob>,
+    env: AppEnv["Bindings"],
+  ) {
     for (const message of batch.messages) {
       try {
         if ("kind" in message.body && message.body.kind === "enrichment") {

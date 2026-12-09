@@ -11,7 +11,9 @@ const EmptyShelf = () => (
         strokeWidth={1.5}
       />
     </div>
-    <h2 className="text-lg font-semibold tracking-tight">No links saved yet.</h2>
+    <h2 className="text-lg font-semibold tracking-tight">
+      No links saved yet.
+    </h2>
     <p className="mt-3 max-w-sm leading-relaxed text-base-content/60">
       Keep the things you want to come back to in one place. Start by adding
       your first link.
