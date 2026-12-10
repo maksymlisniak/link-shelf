@@ -6,6 +6,8 @@ A personal library for saving, searching, sharing, and exporting links. Links ar
 
 Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Workers AI, Firecrawl, Drizzle ORM, and Zod.
 
+For a walkthrough of the system, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
 ## Local development
 
 Requires Bun and Node.js 22.23.4 or newer. Set `PUBLIC_CLERK_PUBLISHABLE_KEY` in `.env`, and set `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, and `FIRECRAWL_API_KEY` in `.dev.vars`. Use keys from the same Clerk environment; keep secret keys out of Git.

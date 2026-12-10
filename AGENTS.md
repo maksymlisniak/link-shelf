@@ -1,5 +1,6 @@
 # Agent guidelines
 
+- Write project files and documentation in English unless the user explicitly requests another language.
 - Use Bun and the commands in `package.json` and `README.md`. Start Astro with `bun run --bun astro dev --background`; manage it with `astro dev status`, `logs`, and `stop`. The Worker serves `dist`, so rebuild the client when verifying it through Wrangler.
 - Keep modules focused and interfaces small. Extract distinct UI sections into components; use Astro for static content and React where client state or interaction requires it. Use DaisyUI theme tokens and Lucide icons; check responsive, light, dark, and system-theme states.
 - Protect link operations with verified Clerk identity and scope link queries to the current user. Keep secrets out of the repository, logs, and client code.
